@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ChevronDown, ChevronRight, Wrench } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import type { TriageResolutionSelection } from "./a2ui/apply-triage-resolution"
 import { ProposedChangesCard } from "./proposed-changes-card"
 import type { OntologyAssistantMessage } from "./types"
 
@@ -12,6 +13,11 @@ export interface AssistantMessageItemProps {
   isApplyingProposal: boolean
   onApplyProposal: (messageId: string) => void
   onDiscardProposal: (messageId: string) => void
+  onResolveTriageOperation?: (
+    messageId: string,
+    operationIndex: number,
+    selection: TriageResolutionSelection
+  ) => void
 }
 
 export function AssistantMessageItem({
@@ -19,6 +25,7 @@ export function AssistantMessageItem({
   isApplyingProposal,
   onApplyProposal,
   onDiscardProposal,
+  onResolveTriageOperation,
 }: AssistantMessageItemProps) {
   const [toolsExpanded, setToolsExpanded] = useState(false)
   const isUser = message.role === "user"
@@ -82,6 +89,18 @@ export function AssistantMessageItem({
             appliedCount={message.appliedCount}
             isApplying={isApplyingProposal}
             applyError={message.applyError}
+            triage={message.triage}
+            resolvedTriageIndices={message.resolvedTriageIndices}
+            onResolveTriageOperation={
+              onResolveTriageOperation
+                ? (operationIndex, selection) =>
+                    onResolveTriageOperation(
+                      message.id,
+                      operationIndex,
+                      selection
+                    )
+                : undefined
+            }
             onApply={() => onApplyProposal(message.id)}
             onDiscard={() => onDiscardProposal(message.id)}
           />

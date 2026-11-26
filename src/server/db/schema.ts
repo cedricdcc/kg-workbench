@@ -486,3 +486,24 @@ export const knowledgeContradictions = pgTable("knowledge_contradictions", {
     mode: "string",
   }).defaultNow(),
 })
+
+export const ontologyDecisionFeedback = pgTable("ontology_decision_feedback", {
+  id: generatedId(),
+  ontology_id: uuid("ontology_id").references(() => ontologyDocuments.id, {
+    onDelete: "cascade",
+  }),
+  group_key: text("group_key").notNull().default("shared"),
+  task: text("task").notNull(),
+  state_json: jsonb("state_json").$type<Record<string, unknown>>().notNull(),
+  model_output_json: jsonb("model_output_json")
+    .$type<Record<string, unknown>>()
+    .notNull(),
+  human_output_json: jsonb("human_output_json").$type<Record<
+    string,
+    unknown
+  > | null>(),
+  outcome: text("outcome").notNull(),
+  confidence: real("confidence").notNull(),
+  ui_action: text("ui_action").notNull(),
+  created_at: created_at(),
+})

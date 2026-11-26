@@ -186,6 +186,9 @@ export class LlmClient {
             apiKey,
             baseUrl,
             responseFormat,
+            jsonSchema,
+            logprobs: options?.logprobs,
+            topLogprobs: options?.topLogprobs,
           })
         }
       } catch (err: unknown) {

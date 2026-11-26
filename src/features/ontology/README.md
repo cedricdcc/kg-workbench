@@ -21,10 +21,13 @@ scope:
   - defect suppressions persistence and quick-fix actions (clearing parent cycles, pruning dangling relations, syncing drifted `ohi.lock.json` lockfiles)
   - contextual defect warning callouts in detail views and visual canvas node badges
   - AI generation guardrails and OWL export pre-flight linter diagnostics notes scaffolding
+<<<<<<< HEAD
   - right-hand Ontology Assistant chat panel with staged change previews, blast-radius warnings, atomic apply, and live fingerprint sync
+=======
   - LinkML Compiler Studio (`compiler-studio-dialog/`) for raw LinkML YAML editing, symbol cascade preview, and compiled artifact inspection (SHACL, RDFS, OWL, Pydantic, JSON Schema, ER Diagram)
   - `ohi.dev` Package & Dependency Browser (`standards-browser/`) for searching, previewing dependency trees, installing/removing packages, and verifying/syncing `ohi.lock.json`
   - LinkML compiler `lint_issues` and `ohi.lock.json` SHA-256 drift diagnostics integrated into `ontology-issues/`
+>>>>>>> c7cbe48ad8ea5e015306790fb250815094a70aa9
 entry_points:
   - path: src/app/ontology/page.tsx
     purpose: Server route that resolves the active ontology document and initial data.
@@ -50,9 +53,13 @@ server_entry_points:
   - path: src/features/ontology/server/services/ai-relation-reconciliation.ts
     purpose: On-demand AI relation reconciliation and property remapping suggestion service using Gemini.
   - path: src/features/ontology/utils/linter/
-    purpose: Pure TypeScript defect linter rule engine, OOPS! pitfall taxonomy, LinkML & `ohi` drift mappers (`linkml-and-ohi-defects.ts`), and in-memory health analysis.
+<<<<<<< HEAD
+    purpose: Pure TypeScript defect linter rule engine, OOPS! pitfall taxonomy, and in-memory health analysis.
   - path: src/app/api/mcp/route.ts
     purpose: Stateless Streamable HTTP MCP server exposing the 28 shared Ontology Tool Engine tools with Bearer token auth.
+=======
+    purpose: Pure TypeScript defect linter rule engine, OOPS! pitfall taxonomy, LinkML & `ohi` drift mappers (`linkml-and-ohi-defects.ts`), and in-memory health analysis.
+>>>>>>> c7cbe48ad8ea5e015306790fb250815094a70aa9
 update_this_readme_when:
   - route composition changes
   - shell or canvas flow changes

@@ -20,6 +20,12 @@ export const routes = {
     root: "/settings",
   },
   api: {
+    ontology: {
+      assistant: "/api/ontology/assistant",
+      assistantApply: "/api/ontology/assistant/apply",
+      decisionFeedback: "/api/ontology/decision-feedback",
+      decisionFeedbackExport: "/api/ontology/decision-feedback/export",
+    },
     system: {
       services: {
         heartbeat: "/api/system/services/heartbeat",

@@ -35,7 +35,7 @@ update_this_readme_when:
 - `key hint`: non-sensitive trailing substring (e.g. `...4A9F`) displayed in the UI to confirm configured keys without exposing plaintext.
 - `environment fallback`: automatic resolution of server `.env` variables (`GEMINI_API_KEY`) when no user-specific key is stored.
 - `connection test`: live ping to provider REST endpoints validating API key authenticity and latency.
-- `microservice mesh`: pluggable worker containers (extractor, reasoner, tabular, analyst) coordinated via PostgreSQL event outbox and Docker Compose profiles.
+- `microservice mesh`: pluggable worker containers (extractor, reasoner, tabular, analyst, jev) coordinated via PostgreSQL event outbox, OpenAI-compatible inference endpoints, and Docker Compose profiles.
 
 ## Flow
 

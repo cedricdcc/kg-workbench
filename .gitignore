@@ -66,3 +66,15 @@ next-env.d.ts
 # agents
 .agents
 
+# Jev local ML experiments, artifacts, and models
+ml/jev/.venv*/
+ml/jev/models/
+ml/jev/artifacts/
+ml/jev/data/ontologies/
+ml/jev/data/splits/
+ml/jev/data/perturbations_train.jsonl
+ml/jev/data/eval_holdout.jsonl
+*.gguf
+*.safetensors
+
+

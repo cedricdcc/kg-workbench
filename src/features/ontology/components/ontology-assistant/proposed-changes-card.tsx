@@ -4,7 +4,10 @@ import { AlertTriangle, CheckCircle2, Loader2, XCircle } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import type { ProposalTriageSummary } from "@/features/ontology/schemas/jev-decision"
 import { cn } from "@/lib/utils"
+import type { TriageResolutionSelection } from "./a2ui/apply-triage-resolution"
+import { JevTriageSurface } from "./a2ui/jev-triage-surface"
 import type { ProposalStatus, ProposedChangePlan } from "./types"
 
 export interface ProposedChangesCardProps {
@@ -13,6 +16,12 @@ export interface ProposedChangesCardProps {
   appliedCount?: number
   isApplying: boolean
   applyError?: string | null
+  triage?: ProposalTriageSummary | null
+  resolvedTriageIndices?: number[]
+  onResolveTriageOperation?: (
+    operationIndex: number,
+    selection: TriageResolutionSelection
+  ) => void
   onApply: () => void
   onDiscard: () => void
 }
@@ -35,6 +44,9 @@ export function ProposedChangesCard({
   appliedCount,
   isApplying,
   applyError,
+  triage,
+  resolvedTriageIndices = [],
+  onResolveTriageOperation,
   onApply,
   onDiscard,
 }: ProposedChangesCardProps) {
@@ -43,6 +55,15 @@ export function ProposedChangesCard({
     .map((op) => op.blastRadiusWarning as string)
 
   const hasValidationErrors = proposal.validationErrors.length > 0
+  const triageByIndex = new Map(
+    (triage?.results ?? []).map((item) => [item.operationIndex, item])
+  )
+  const resolvedSet = new Set(resolvedTriageIndices)
+  const unresolvedInteractiveCount = (triage?.results ?? []).filter(
+    (item) =>
+      item.effectiveUiAction !== "auto_stage" &&
+      !resolvedSet.has(item.operationIndex)
+  ).length
 
   return (
     <div
@@ -108,32 +129,66 @@ export function ProposedChangesCard({
         </div>
       )}
 
+      {triage?.status === "offline" && status === "pending" && (
+        <div
+          data-jev-status="offline"
+          className="mb-2 border border-border/60 bg-muted/30 px-2 py-1 text-[11px] text-muted-foreground"
+        >
+          Jev local triage is offline; staged operations shown without
+          confidence gating.
+        </div>
+      )}
+
       <ul className="space-y-1.5">
-        {proposal.operations.map((op) => (
-          <li
-            key={`${op.index}-${op.tool}`}
-            className="flex items-start gap-2 rounded border border-border/60 bg-muted/20 px-2 py-1.5"
-          >
-            <Badge
-              variant="outline"
-              className={cn(
-                "shrink-0 px-1.5 py-0 text-[10px] uppercase",
-                KIND_BADGE_STYLES[op.kind] ?? ""
-              )}
+        {proposal.operations.map((op) => {
+          const triageResult = triageByIndex.get(op.index)
+          const isResolved = resolvedSet.has(op.index)
+
+          return (
+            <li
+              key={`${op.index}-${op.tool}`}
+              className="rounded border border-border/60 bg-muted/20 px-2 py-1.5"
             >
-              {op.kind}
-            </Badge>
-            <div className="min-w-0 flex-1">
-              <p className="leading-snug text-foreground">{op.summary}</p>
-              {op.blastRadiusWarning && !proposal.hasDestructiveChanges && (
-                <p className="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
-                  {op.blastRadiusWarning}
-                </p>
-              )}
-            </div>
-          </li>
-        ))}
+              <div className="flex items-start gap-2">
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "shrink-0 px-1.5 py-0 text-[10px] uppercase",
+                    KIND_BADGE_STYLES[op.kind] ?? ""
+                  )}
+                >
+                  {op.kind}
+                </Badge>
+                <div className="min-w-0 flex-1">
+                  <p className="leading-snug text-foreground">{op.summary}</p>
+                  {op.blastRadiusWarning && !proposal.hasDestructiveChanges && (
+                    <p className="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+                      {op.blastRadiusWarning}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {status === "pending" &&
+                triageResult &&
+                onResolveTriageOperation && (
+                  <JevTriageSurface
+                    result={triageResult}
+                    isResolved={isResolved}
+                    onResolve={onResolveTriageOperation}
+                  />
+                )}
+            </li>
+          )
+        })}
       </ul>
+
+      {status === "pending" && unresolvedInteractiveCount > 0 && (
+        <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+          {unresolvedInteractiveCount} staged{" "}
+          {unresolvedInteractiveCount === 1 ? "change has" : "changes have"} an
+          active A2UI disambiguation card above.
+        </p>
+      )}
 
       {applyError && (
         <div className="mt-2 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-destructive">

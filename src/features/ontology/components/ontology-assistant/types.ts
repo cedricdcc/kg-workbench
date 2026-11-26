@@ -1,10 +1,16 @@
+import type { ProposalTriageSummary } from "@/features/ontology/schemas/jev-decision"
 import type {
   ApplyProposalResult,
   ProposedChangePlan,
   StagedOperationPreview,
 } from "@/features/ontology/server/assistant-tools/types"
 
-export type { ApplyProposalResult, ProposedChangePlan, StagedOperationPreview }
+export type {
+  ApplyProposalResult,
+  ProposalTriageSummary,
+  ProposedChangePlan,
+  StagedOperationPreview,
+}
 
 export interface InspectedToolRecord {
   tool: string
@@ -16,6 +22,7 @@ export interface AssistantTurnResponse {
   reply: string
   inspectedTools: InspectedToolRecord[]
   proposal: ProposedChangePlan | null
+  triage?: ProposalTriageSummary | null
   executionTrace?: {
     provider: string
     model: string
@@ -30,6 +37,8 @@ export interface OntologyAssistantMessage {
   content: string
   inspectedTools?: InspectedToolRecord[]
   proposal?: ProposedChangePlan | null
+  triage?: ProposalTriageSummary | null
+  resolvedTriageIndices?: number[]
   proposalStatus?: ProposalStatus
   appliedCount?: number
   applyError?: string | null

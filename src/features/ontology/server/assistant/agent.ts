@@ -19,6 +19,9 @@ import {
   WRITE_TOOLS,
   type WriteToolDefinition,
 } from "../assistant-tools/write-tools"
+import type { ProposalTriageSummary } from "@/features/ontology/schemas/jev-decision"
+import { buildOntologyContextSnapshot } from "../decision-model/subgraph-serializer"
+import { triageProposal } from "../decision-model/triage-proposal"
 
 const MAX_READ_ITERATIONS = 4
 const MAX_OBSERVATION_CHARS = 12_000
@@ -38,6 +41,7 @@ export interface AssistantTurnResponse {
   reply: string
   inspectedTools: InspectedToolRecord[]
   proposal: ProposedChangePlan | null
+  triage?: ProposalTriageSummary | null
   executionTrace?: {
     provider: string
     model: string
@@ -62,6 +66,7 @@ export interface OntologyAssistantAgentDeps {
     ontologyId: string,
     operations: ProposedOperation[]
   ) => Promise<ProposedChangePlan>
+  triageProposal?: typeof triageProposal
 }
 
 const assistantStepSchema = z.discriminatedUnion("action", [
@@ -311,10 +316,18 @@ export async function runOntologyAssistantTurn(
             ? await previewPlan(ctx, input.ontologyId, step.proposedOperations)
             : null
 
+        let triage: ProposalTriageSummary | null = null
+        if (proposal && proposal.operations.length > 0) {
+          const runTriage = deps?.triageProposal ?? triageProposal
+          const contextSnapshot = buildOntologyContextSnapshot(summaryPayload)
+          triage = await runTriage(proposal, contextSnapshot).catch(() => null)
+        }
+
         return {
           reply: step.reply,
           inspectedTools,
           proposal,
+          ...(triage ? { triage } : {}),
           executionTrace,
         }
       }

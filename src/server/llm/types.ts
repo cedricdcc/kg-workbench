@@ -25,6 +25,8 @@ export interface LlmGenerateOptions {
   timeoutMs?: number
   apiKey?: string
   baseUrl?: string // For vLLM / OpenAI-compatible endpoints
+  logprobs?: boolean
+  topLogprobs?: number
 }
 
 export interface LlmStructuredOptions<T> extends LlmGenerateOptions {
@@ -69,9 +71,17 @@ export interface ProviderCallArgs {
   baseUrl?: string
   responseFormat?: "json" | "text"
   jsonSchema?: Record<string, unknown>
+  logprobs?: boolean
+  topLogprobs?: number
+}
+
+export interface TokenLogprobEntry {
+  token: string
+  logprob: number
 }
 
 export interface ProviderRawResponse {
   text: string
   durationMs: number
+  logprobs?: TokenLogprobEntry[]
 }

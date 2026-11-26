@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jev-LinkML Decision Sandbox</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --border: #263246;
+      --text: #e6edf7;
+      --muted: #92a4bf;
+      --accent: #3b82f6;
+      --good: #10b981;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: #0f1520;
+    }
+    .title { font-weight: 700; font-size: 16px; }
+    .subtitle { color: var(--muted); font-size: 12px; }
+    .status-pill {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 16px;
+      padding: 16px 20px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .card h2 {
+      margin: 0 0 10px 0;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    select, input[type="text"], textarea {
+      width: 100%;
+      background: #0b0f17;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    textarea { font-family: var(--mono); font-size: 12px; min-height: 220px; resize: vertical; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+    .row > div { flex: 1; min-width: 180px; }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #1e293b; border: 1px solid var(--border); color: var(--text); }
+    button.good { background: #059669; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+    .metric {
+      background: #0b0f17;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .metric .k { font-size: 11px; color: var(--muted); }
+    .metric .v { font-size: 15px; font-weight: 700; margin-top: 2px; }
+    .a2ui-surface {
+      border: 1px solid #334155;
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      background: #0f172a;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .a2ui-surface.auto { border-left-color: var(--good); }
+    .a2ui-surface.warn { border-left-color: var(--warn); }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #cbd5e1;
+    }
+    .options-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .opt-btn {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .opt-btn.selected { border-color: var(--accent); background: #1d4ed8; }
+    pre {
+      background: #0b0f17;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      overflow-x: auto;
+      margin: 0;
+    }
+    .feedback-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      margin-top: 10px;
+    }
+    .toast { font-size: 12px; color: var(--good); }
+    .error-text { font-size: 12px; color: var(--bad); margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="title">Jev-LinkML Decision &amp; A2UI Sandbox</div>
+      <div class="subtitle">Test calibrated System-1 ontology judgments, threshold routing, and human-in-the-loop overrides</div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <span id="healthPill" class="status-pill">Checking endpoint...</span>
+      <span id="feedbackPill" class="status-pill">Feedback rows: 0</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>1. Input Subgraph State</h2>
+      <div class="row">
+        <div>
+          <label for="presetSelect">Held-out / Gold Preset</label>
+          <select id="presetSelect"></select>
+        </div>
+        <div>
+          <label for="taskSelect">Decision Task</label>
+          <select id="taskSelect">
+            <option value="classify_entity_kind">classify_entity_kind</option>
+            <option value="select_parent_class">select_parent_class</option>
+            <option value="validate_domain_range">validate_domain_range</option>
+            <option value="detect_duplicate_concept">detect_duplicate_concept</option>
+            <option value="select_a2ui_widget">select_a2ui_widget</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="endpointInput">llama.cpp Endpoint</label>
+          <input id="endpointInput" type="text" value="http://127.0.0.1:8089/v1" />
+        </div>
+        <div style="flex:0 0 180px;">
+          <label for="thresholdSlider">Auto-Stage Threshold: <strong id="thresholdLabel">0.85</strong></label>
+          <input id="thresholdSlider" type="range" min="0.50" max="0.98" step="0.01" value="0.85" style="width:100%;" />
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;">
+        <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; color:var(--text);">
+          <input id="mockToggle" type="checkbox" /> Use Offline Heuristic Mock
+        </label>
+        <button id="runBtn" type="button">Run Decision</button>
+      </div>
+
+      <label for="stateEditor">State JSON (&lt;2,048 token local LinkML neighborhood)</label>
+      <textarea id="stateEditor" spellcheck="false"></textarea>
+    </section>
+
+    <section class="card">
+      <h2>2. Jev Decision &amp; Simulated A2UI Surface</h2>
+      <div id="errorBox" class="error-text" style="display:none;"></div>
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Latency</div><div id="mLatency" class="v">-</div></div>
+        <div class="metric"><div class="k">Verbalized Conf</div><div id="mVerbConf" class="v">-</div></div>
+        <div class="metric"><div class="k">Logprob Conf</div><div id="mLpConf" class="v">-</div></div>
+        <div class="metric"><div class="k">Schema Valid</div><div id="mSchema" class="v">-</div></div>
+      </div>
+
+      <div id="a2uiContainer" class="a2ui-surface">
+        <div style="color:var(--muted); font-size:12px;">Run a decision to preview the confidence-gated A2UI card.</div>
+      </div>
+
+      <label>Raw Model Output JSON</label>
+      <pre id="rawOutput">{}</pre>
+
+      <div class="feedback-bar">
+        <div style="display:flex; gap:8px;">
+          <button id="acceptBtn" class="good" type="button" disabled>Accept &amp; Log Gold Row</button>
+          <button id="overrideBtn" class="secondary" type="button" disabled>Save Selected Override</button>
+        </div>
+        <span id="toast" class="toast"></span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let presets = [];
+    let lastResult = null;
+    let selectedOverrideChoice = null;
+
+    const els = {
+      healthPill: document.getElementById('healthPill'),
+      feedbackPill: document.getElementById('feedbackPill'),
+      presetSelect: document.getElementById('presetSelect'),
+      taskSelect: document.getElementById('taskSelect'),
+      endpointInput: document.getElementById('endpointInput'),
+      thresholdSlider: document.getElementById('thresholdSlider'),
+      thresholdLabel: document.getElementById('thresholdLabel'),
+      mockToggle: document.getElementById('mockToggle'),
+      runBtn: document.getElementById('runBtn'),
+      stateEditor: document.getElementById('stateEditor'),
+      errorBox: document.getElementById('errorBox'),
+      mLatency: document.getElementById('mLatency'),
+      mVerbConf: document.getElementById('mVerbConf'),
+      mLpConf: document.getElementById('mLpConf'),
+      mSchema: document.getElementById('mSchema'),
+      a2uiContainer: document.getElementById('a2uiContainer'),
+      rawOutput: document.getElementById('rawOutput'),
+      acceptBtn: document.getElementById('acceptBtn'),
+      overrideBtn: document.getElementById('overrideBtn'),
+      toast: document.getElementById('toast'),
+    };
+
+    els.thresholdSlider.addEventListener('input', () => {
+      els.thresholdLabel.textContent = Number(els.thresholdSlider.value).toFixed(2);
+    });
+
+    async function init() {
+      const hRes = await fetch('/api/health');
+      const health = await hRes.json();
+      els.endpointInput.value = health.model_url;
+      els.feedbackPill.textContent = `Feedback rows: ${health.feedback_count}`;
+      if (health.force_mock) {
+        els.mockToggle.checked = true;
+        els.healthPill.textContent = 'Mode: Offline Mock';
+      } else if (health.live_server_reachable) {
+        els.healthPill.textContent = `Live llama.cpp (${health.models[0] || 'ready'})`;
+      } else {
+        els.mockToggle.checked = true;
+        els.healthPill.textContent = 'llama.cpp offline (Mock fallback)';
+      }
+
+      const pRes = await fetch('/api/presets');
+      const pData = await pRes.json();
+      presets = pData.presets || [];
+      els.presetSelect.innerHTML = presets.map((p, idx) =>
+        `<option value="${idx}">[${p.origin}] ${p.task} — ${p.id}</option>`
+      ).join('');
+      if (presets.length > 0) loadPreset(0);
+    }
+
+    function loadPreset(idx) {
+      const p = presets[idx];
+      if (!p) return;
+      els.taskSelect.value = p.task;
+      els.stateEditor.value = JSON.stringify(p.state, null, 2);
+    }
+
+    els.presetSelect.addEventListener('change', (e) => loadPreset(Number(e.target.value)));
+
+    function renderA2UI(res) {
+      const s = res.a2ui_surface;
+      const isAuto = res.effective_ui_action === 'auto_stage';
+      els.a2uiContainer.className = `a2ui-surface ${isAuto ? 'auto' : 'warn'}`;
+      selectedOverrideChoice = res.output.choice;
+
+      let optionsHtml = '';
+      if (Array.isArray(s.options) && s.options.length > 0) {
+        optionsHtml = `<div class="options-list">${s.options.map(opt =>
+          `<button type="button" class="opt-btn ${opt === selectedOverrideChoice ? 'selected' : ''}" data-opt="${opt}">${opt}</button>`
+        ).join('')}</div>`;
+      } else if (res.effective_ui_action === 'edit_domain_range') {
+        optionsHtml = `<div style="margin-top:8px; font-size:12px;">Slot: <code>${s.slot}</code> | Domain: <code>${s.proposedDomain}</code> &rarr; Range: <code>${s.proposedRange}</code></div>`;
+      }
+
+      els.a2uiContainer.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong>${s.title}</strong>
+          <span class="badge">${res.effective_ui_action} &bull; ${s.badge}</span>
+        </div>
+        <p style="margin:6px 0 0 0; font-size:12.5px; color:#cbd5e1;">${s.summary}</p>
+        ${optionsHtml}
+      `;
+
+      els.a2uiContainer.querySelectorAll('.opt-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          els.a2uiContainer.querySelectorAll('.opt-btn').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          selectedOverrideChoice = btn.getAttribute('data-opt');
+        });
+      });
+    }
+
+    els.runBtn.addEventListener('click', async () => {
+      els.errorBox.style.display = 'none';
+      els.toast.textContent = '';
+      let stateObj;
+      try {
+        stateObj = JSON.parse(els.stateEditor.value);
+      } catch (err) {
+        els.errorBox.textContent = `Invalid State JSON: ${err.message}`;
+        els.errorBox.style.display = 'block';
+        return;
+      }
+
+      els.runBtn.disabled = true;
+      try {
+        const res = await fetch('/api/decide', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            task: els.taskSelect.value,
+            state: stateObj,
+            endpoint: els.endpointInput.value,
+            threshold: Number(els.thresholdSlider.value),
+            use_mock: els.mockToggle.checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Request failed');
+        lastResult = { task: els.taskSelect.value, state: stateObj, ...data };
+        els.mLatency.textContent = `${data.latency_ms} ms`;
+        els.mVerbConf.textContent = `${Math.round(data.output.confidence * 100)}%`;
+        els.mLpConf.textContent = data.logprob_confidence != null ? `${Math.round(data.logprob_confidence * 100)}%` : 'n/a';
+        els.mSchema.textContent = data.validation_errors.length === 0 ? 'PASS' : 'FAIL';
+        els.rawOutput.textContent = JSON.stringify(data.output, null, 2);
+        renderA2UI(data);
+        els.acceptBtn.disabled = false;
+        els.overrideBtn.disabled = false;
+      } catch (err) {
+        els.errorBox.textContent = err.message;
+        els.errorBox.style.display = 'block';
+      } finally {
+        els.runBtn.disabled = false;
+      }
+    });
+
+    async function submitFeedback(useOverride) {
+      if (!lastResult) return;
+      const targetOutput = JSON.parse(JSON.stringify(lastResult.output));
+      if (useOverride) {
+        if (lastResult.task === 'validate_domain_range' || lastResult.task === 'detect_duplicate_concept') {
+          targetOutput.noul_valid = !Boolean(targetOutput.noul_valid);
+          const fallbackAction = lastResult.task === 'validate_domain_range' ? 'edit_domain_range' : 'resolve_duplicate';
+          targetOutput.ui_action = targetOutput.noul_valid ? 'auto_stage' : fallbackAction;
+        } else if (selectedOverrideChoice) {
+          targetOutput.choice = selectedOverrideChoice;
+          if (lastResult.task === 'select_a2ui_widget') targetOutput.ui_action = selectedOverrideChoice;
+        }
+        targetOutput.confidence = Math.max(0.85, Number(targetOutput.confidence || 0.85));
+      }
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          task: lastResult.task,
+          state: lastResult.state,
+          target_output: targetOutput,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        els.errorBox.textContent = data.error || 'Failed to save feedback';
+        els.errorBox.style.display = 'block';
+        return;
+      }
+      els.feedbackPill.textContent = `Feedback rows: ${data.feedback_count}`;
+      els.toast.textContent = `Saved to sandbox_feedback.jsonl (#${data.feedback_count})`;
+    }
+
+    els.acceptBtn.addEventListener('click', () => submitFeedback(false));
+    els.overrideBtn.addEventListener('click', () => submitFeedback(true));
+
+    init();
+  </script>
+</body>
+</html>

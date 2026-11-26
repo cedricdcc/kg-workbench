@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JevDecision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rationale",
+    "decision_type",
+    "choice",
+    "noul_valid",
+    "score",
+    "confidence",
+    "ui_action"
+  ],
+  "properties": {
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "decision_type": {
+      "type": "string",
+      "enum": ["choice", "noul", "score"]
+    },
+    "choice": {
+      "type": ["string", "null"]
+    },
+    "noul_valid": {
+      "type": ["boolean", "null"]
+    },
+    "score": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "ui_action": {
+      "type": "string",
+      "enum": [
+        "auto_stage",
+        "disambiguate_parent",
+        "edit_domain_range",
+        "resolve_duplicate",
+        "clarify_entity_kind"
+      ]
+    }
+  }
+}

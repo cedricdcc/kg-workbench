@@ -56,7 +56,24 @@ export async function callOpenAiCompatibleApi(
     body.max_tokens = options.maxTokens
   }
   if (options.responseFormat === "json") {
-    body.response_format = { type: "json_object" }
+    if (options.jsonSchema) {
+      body.response_format = {
+        type: "json_schema",
+        json_schema: {
+          name: "StructuredOutput",
+          strict: true,
+          schema: options.jsonSchema,
+        },
+      }
+    } else {
+      body.response_format = { type: "json_object" }
+    }
+  }
+  if (options.logprobs) {
+    body.logprobs = true
+    if (options.topLogprobs !== undefined) {
+      body.top_logprobs = options.topLogprobs
+    }
   }
 
   const timeoutMs = options.timeoutMs ?? 30000
@@ -102,6 +119,12 @@ export async function callOpenAiCompatibleApi(
       message?: {
         content?: string
       }
+      logprobs?: {
+        content?: Array<{
+          token?: string
+          logprob?: number
+        }>
+      }
     }>
   }
   try {
@@ -112,10 +135,23 @@ export async function callOpenAiCompatibleApi(
     )
   }
 
-  const text = data.choices?.[0]?.message?.content ?? ""
+  const choice0 = data.choices?.[0]
+  const text = choice0?.message?.content ?? ""
+  const rawLogprobs = choice0?.logprobs?.content
+  const logprobs = Array.isArray(rawLogprobs)
+    ? rawLogprobs
+        .filter(
+          (entry): entry is { token: string; logprob: number } =>
+            typeof entry?.token === "string" &&
+            typeof entry?.logprob === "number"
+        )
+        .map((entry) => ({ token: entry.token, logprob: entry.logprob }))
+    : undefined
+
   return {
     text,
     durationMs,
+    ...(logprobs ? { logprobs } : {}),
   }
 }
 

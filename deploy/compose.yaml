@@ -27,6 +27,7 @@ services:
       NEXT_PUBLIC_USE_MOCKS: ${NEXT_PUBLIC_USE_MOCKS:-true}
       VLLM_BASE_URL: ${VLLM_BASE_URL:-}
       VLLM_API_KEY: ${VLLM_API_KEY:-}
+      JEV_BASE_URL: ${JEV_BASE_URL:-http://jev:8000/v1}
       KG_MCP_TOKEN: ${KG_MCP_TOKEN:-}
       KG_MCP_GROUP_KEY: ${KG_MCP_GROUP_KEY:-shared}
     extra_hosts:
@@ -95,6 +96,33 @@ services:
       APP_PASSWORD: ${APP_PASSWORD:-}
     ports:
       - 127.0.0.1:${ANALYST_PORT:-8040}:8000
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+  jev:
+    container_name: kg-workbench-jev
+    profiles: ["jev", "full"]
+    image: ghcr.io/ggml-org/llama.cpp:server
+    restart: unless-stopped
+    command:
+      - -m
+      - /models/${JEV_MODEL_FILE:-jev-ontology-q4_k_m.gguf}
+      - -c
+      - "2048"
+      - --threads
+      - "4"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reasoning
+      - "off"
+      - --reasoning-budget
+      - "0"
+    volumes:
+      - ../ml/jev/models:/models:ro
+    ports:
+      - 127.0.0.1:${JEV_PORT:-8089}:8000
     extra_hosts:
       - host.docker.internal:host-gateway
 

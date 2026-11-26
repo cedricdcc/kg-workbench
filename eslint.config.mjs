@@ -38,6 +38,7 @@ const eslintConfig = defineConfig([
     ".agents/**",
     ".superpowers/**",
     ".worktrees/**",
+    "ml/**",
   ]),
 ])
 
