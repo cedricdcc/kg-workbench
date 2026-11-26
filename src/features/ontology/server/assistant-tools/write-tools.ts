@@ -399,11 +399,23 @@ export function createWriteTools(overrides?: Partial<WriteToolsDeps>) {
       objectClassId: z.string().min(1).nullable().optional(),
     }),
     describeOperation: async (_ctx, input) => {
-      const count = input.triples?.length ?? 1
+      const hopList = input.triples ?? [
+        {
+          subjectClassId: input.subjectClassId ?? null,
+          predicateRelationId: input.predicateRelationId ?? null,
+          objectClassId: input.objectClassId ?? null,
+        },
+      ]
+      const chainText = hopList
+        .map(
+          (h) =>
+            `${h.subjectClassId ?? "?"} -[${h.predicateRelationId ?? "?"}]-> ${h.objectClassId ?? "?"}`
+        )
+        .join(" -> ")
       return {
         kind: "cq",
         isDestructive: false,
-        summary: `~ Link ${count} SPO triple(s) on CQ ${input.cqId}`,
+        summary: `~ Link ${hopList.length} hop(s) on CQ ${input.cqId}: ${chainText}`,
       }
     },
     execute: async (ctx, input) => {

@@ -11,6 +11,7 @@ interface LeftBrowserPanelProps {
   relationCount: number
   referenceCount?: number
   datasetCount?: number
+  width?: number
   classBrowser: ReactNode
   relationBrowser: ReactNode
   referenceBrowser?: ReactNode
@@ -26,6 +27,7 @@ export function LeftBrowserPanel({
   relationCount,
   referenceCount = 0,
   datasetCount = 0,
+  width,
   classBrowser,
   relationBrowser,
   referenceBrowser,
@@ -70,7 +72,10 @@ export function LeftBrowserPanel({
     )
 
   return (
-    <div className="flex w-80 shrink-0 flex-col overflow-hidden border-r">
+    <div
+      style={width ? { width } : undefined}
+      className={`flex min-h-0 shrink-0 flex-col overflow-hidden border-r ${width ? "" : "w-80"}`}
+    >
       <EntityTypeTabs
         activeType={activeType}
         onTypeChange={onTypeChange}

@@ -15,6 +15,51 @@ function normalizeToken(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "")
 }
 
+function tokenizeWords(value: string): string[] {
+  return value
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2)
+}
+
+function findMatchingStandardTerms(
+  query: string,
+  terms: OntologyContextSnapshot["standardTerms"]
+): NonNullable<OntologyContextSnapshot["standardTerms"]> {
+  if (!terms || terms.length === 0) return []
+  const needleTokens = new Set(tokenizeWords(query))
+  const normQuery = normalizeToken(query)
+  const scored: Array<{
+    term: NonNullable<OntologyContextSnapshot["standardTerms"]>[number]
+    score: number
+  }> = []
+
+  for (const term of terms) {
+    let score = 0
+    if (normalizeToken(term.label) === normQuery) score += 100
+    else if (
+      normalizeToken(term.label).includes(normQuery) ||
+      normQuery.includes(normalizeToken(term.label))
+    ) {
+      score += 45
+    }
+    const termTokens = new Set([
+      ...tokenizeWords(term.label),
+      ...tokenizeWords(term.description),
+    ])
+    for (const tok of needleTokens) {
+      if (termTokens.has(tok)) score += 16
+    }
+    if (score > 0) {
+      if (term.source === "user_standard") score += 4
+      scored.push({ term, score })
+    }
+  }
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, 4).map((s) => s.term)
+}
+
 function findLikelyDuplicates(
   candidate: string,
   classes: OntologyContextSnapshot["classes"]
@@ -96,6 +141,33 @@ export function serializeOperationForJev(
       explicitParent,
       context.classes
     )
+
+    if (!explicitParent && context.standardTerms?.length) {
+      const matchedStandards = findMatchingStandardTerms(
+        `${name} ${description}`,
+        context.standardTerms
+      )
+      if (matchedStandards.length > 0) {
+        return {
+          operationIndex: op.index,
+          tool: op.tool,
+          task: "align_standard_term",
+          candidateName: name,
+          state: {
+            ontology: context.ontologyName,
+            candidate_concept: name,
+            description,
+            candidate_standards: matchedStandards.map((s) => ({
+              curie: s.curie,
+              label: s.label,
+              source: s.source === "user_standard" ? "user_standard" : "ohi",
+              description: s.description.slice(0, 100),
+            })),
+          },
+        }
+      }
+    }
+
     if (candidateParents.length === 0) {
       return null
     }
@@ -200,6 +272,90 @@ export function serializeOperationForJev(
     }
   }
 
+  if (op.tool === "link_cq_triple" || op.tool === "add_cq") {
+    const cqId = readStringArg(op.args, "cqId") ?? "new_cq"
+    const rawTriples = Array.isArray(op.args.triples)
+      ? op.args.triples
+      : op.args.subjectClassId ||
+          op.args.predicateRelationId ||
+          op.args.objectClassId
+        ? [
+            {
+              subjectClassId: op.args.subjectClassId ?? null,
+              predicateRelationId: op.args.predicateRelationId ?? null,
+              objectClassId: op.args.objectClassId ?? null,
+            },
+          ]
+        : []
+
+    if (rawTriples.length === 0) {
+      return null
+    }
+
+    const hops = rawTriples
+      .filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === "object")
+      )
+      .map((item) => ({
+        subject:
+          typeof item.subjectClassId === "string" ? item.subjectClassId : null,
+        predicate:
+          typeof item.predicateRelationId === "string"
+            ? item.predicateRelationId
+            : null,
+        object:
+          typeof item.objectClassId === "string" ? item.objectClassId : null,
+      }))
+
+    const matchedCq = context.cqs?.find((c) => c.id === cqId)
+    const question =
+      readStringArg(op.args, "question") ??
+      matchedCq?.question ??
+      `Competency Question ${cqId}`
+
+    return {
+      operationIndex: op.index,
+      tool: op.tool,
+      task: "validate_cq_hop_pattern",
+      candidateName: question,
+      state: {
+        ontology: context.ontologyName,
+        question,
+        hops,
+        existing_classes: existingClassIds,
+        existing_relations: context.relations.map((r) => r.id).slice(0, 8),
+      },
+    }
+  }
+
+  if (op.tool === "add_ohi_dependency" && context.standardTerms?.length) {
+    const prefix = readStringArg(op.args, "prefix") ?? ""
+    const depName = readStringArg(op.args, "name") ?? prefix
+    const matched = findMatchingStandardTerms(
+      `${prefix} ${depName}`,
+      context.standardTerms
+    )
+    if (matched.length > 0) {
+      return {
+        operationIndex: op.index,
+        tool: op.tool,
+        task: "align_standard_term",
+        candidateName: depName,
+        state: {
+          ontology: context.ontologyName,
+          candidate_concept: depName,
+          description: `External vocabulary dependency ${prefix}`,
+          candidate_standards: matched.map((s) => ({
+            curie: s.curie,
+            label: s.label,
+            source: s.source === "user_standard" ? "user_standard" : "ohi",
+            description: s.description.slice(0, 100),
+          })),
+        },
+      }
+    }
+  }
+
   return null
 }
 
@@ -224,6 +380,10 @@ export function buildOntologyContextSnapshot(
       : {}
   const classesRaw = Array.isArray(obj.classes) ? obj.classes : []
   const relationsRaw = Array.isArray(obj.relations) ? obj.relations : []
+  const cqsRaw = Array.isArray(obj.cqs) ? obj.cqs : undefined
+  const standardsRaw = Array.isArray(obj.standardTerms)
+    ? obj.standardTerms
+    : undefined
 
   return {
     ontologyName:
@@ -237,6 +397,8 @@ export function buildOntologyContextSnapshot(
       .map((c) => ({
         id: String(c.id ?? c.name ?? ""),
         name: String(c.name ?? c.id ?? ""),
+        description:
+          typeof c.description === "string" ? c.description : undefined,
         moduleId: typeof c.moduleId === "string" ? c.moduleId : null,
         parentClassId:
           typeof c.parentClassId === "string" ? c.parentClassId : null,
@@ -253,5 +415,12 @@ export function buildOntologyContextSnapshot(
         rangeClassId: String(r.rangeClassId ?? ""),
       }))
       .filter((r) => r.id.length > 0),
+    ...(cqsRaw ? { cqs: cqsRaw as OntologyContextSnapshot["cqs"] } : {}),
+    ...(standardsRaw
+      ? {
+          standardTerms:
+            standardsRaw as OntologyContextSnapshot["standardTerms"],
+        }
+      : {}),
   }
 }

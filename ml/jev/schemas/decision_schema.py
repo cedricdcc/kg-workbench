@@ -18,6 +18,8 @@ DECISION_TASKS: tuple[str, ...] = (
     "validate_domain_range",
     "detect_duplicate_concept",
     "select_a2ui_widget",
+    "validate_cq_hop_pattern",
+    "align_standard_term",
 )
 
 DECISION_TYPES: tuple[str, ...] = ("choice", "noul", "score")
@@ -30,6 +32,8 @@ UI_ACTIONS: tuple[str, ...] = (
     "edit_domain_range",
     "resolve_duplicate",
     "clarify_entity_kind",
+    "review_cq_hops",
+    "align_standard",
 )
 
 TASK_SPECS: dict[str, dict[str, Any]] = {
@@ -59,6 +63,16 @@ TASK_SPECS: dict[str, dict[str, Any]] = {
         "description": "Route a staged ontology proposal to auto_stage or a targeted A2UI disambiguation surface.",
         "allowed_choices": list(UI_ACTIONS),
         "fallback_ui_action": "clarify_entity_kind",
+    },
+    "validate_cq_hop_pattern": {
+        "decision_type": "noul",
+        "description": "Verify whether a Competency Question's ordered multi-hop SPO graph pattern covers the question with valid connected hops.",
+        "fallback_ui_action": "review_cq_hops",
+    },
+    "align_standard_term": {
+        "decision_type": "choice",
+        "description": "Select the best matching OHI or user-added reference standard CURIE (<curie>, subClassOf:<curie>, or NONE) for a candidate ontology concept.",
+        "fallback_ui_action": "align_standard",
     },
 }
 
@@ -177,6 +191,28 @@ def validate_decision_output(task: str, state: dict[str, Any], output: Any) -> l
             errors.append(f"select_a2ui_widget choice must be in {UI_ACTIONS}, got '{choice}'")
         elif choice != ui_action:
             errors.append(f"select_a2ui_widget requires choice == ui_action ('{choice}' != '{ui_action}')")
+    elif task == "validate_cq_hop_pattern":
+        if not isinstance(noul_valid, bool):
+            errors.append("validate_cq_hop_pattern requires boolean noul_valid")
+    elif task == "align_standard_term":
+        candidates = state.get("candidate_standards")
+        if not isinstance(candidates, list):
+            errors.append("align_standard_term requires state.candidate_standards list")
+        else:
+            allowed_curies: set[str] = set()
+            for item in candidates:
+                if isinstance(item, str) and item.strip():
+                    allowed_curies.add(item.strip())
+                elif isinstance(item, dict) and isinstance(item.get("curie"), str):
+                    allowed_curies.add(item["curie"].strip())
+            if not isinstance(choice, str):
+                errors.append("align_standard_term requires string choice")
+            elif choice != "NONE":
+                base_curie = choice[len("subClassOf:") :] if choice.startswith("subClassOf:") else choice
+                if base_curie not in allowed_curies:
+                    errors.append(
+                        f"align_standard_term choice '{choice}' must be 'NONE', '<curie>', or 'subClassOf:<curie>' from candidate_standards"
+                    )
 
     return errors
 

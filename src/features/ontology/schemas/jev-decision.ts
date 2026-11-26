@@ -6,6 +6,8 @@ export const JEV_TASKS = [
   "validate_domain_range",
   "detect_duplicate_concept",
   "select_a2ui_widget",
+  "validate_cq_hop_pattern",
+  "align_standard_term",
 ] as const
 
 export type JevTask = (typeof JEV_TASKS)[number]
@@ -19,6 +21,8 @@ export const JEV_UI_ACTIONS = [
   "edit_domain_range",
   "resolve_duplicate",
   "clarify_entity_kind",
+  "review_cq_hops",
+  "align_standard",
 ] as const
 
 export type JevUiAction = (typeof JEV_UI_ACTIONS)[number]
@@ -85,6 +89,8 @@ export const JEV_DECISION_JSON_SCHEMA: Record<string, unknown> = {
         "edit_domain_range",
         "resolve_duplicate",
         "clarify_entity_kind",
+        "review_cq_hops",
+        "align_standard",
       ],
     },
   },
@@ -96,6 +102,8 @@ export type A2uiSurfaceKind =
   | "a2ui_edit_domain_range"
   | "a2ui_resolve_duplicate"
   | "a2ui_clarify_entity_kind"
+  | "a2ui_review_cq_hops"
+  | "a2ui_align_standard"
 
 export interface A2uiSurfacePayload {
   surfaceId: A2uiSurfaceKind
@@ -110,6 +118,17 @@ export interface A2uiSurfacePayload {
   proposedRange?: string
   slotName?: string
   existingConcepts?: string[]
+  hops?: Array<{
+    subject: string | null
+    predicate: string | null
+    object: string | null
+  }>
+  standardCandidates?: Array<{
+    curie: string
+    label: string
+    source: string
+    description?: string
+  }>
   /** Declarative A2UI v0.9 component descriptors for surface rendering. */
   components: Array<{
     id: string
@@ -147,6 +166,10 @@ export function getFallbackUiActionForTask(task: JevTask): JevUiAction {
       return "edit_domain_range"
     case "detect_duplicate_concept":
       return "resolve_duplicate"
+    case "validate_cq_hop_pattern":
+      return "review_cq_hops"
+    case "align_standard_term":
+      return "align_standard"
     case "classify_entity_kind":
     case "select_a2ui_widget":
       return "clarify_entity_kind"
@@ -206,6 +229,40 @@ export function validateJevDecisionConsistency(
     }
     if (typeof output.score !== "number") {
       errors.push(`${task} requires numeric score`)
+    }
+  } else if (task === "validate_cq_hop_pattern") {
+    if (typeof output.noul_valid !== "boolean") {
+      errors.push("validate_cq_hop_pattern requires boolean noul_valid")
+    }
+  } else if (task === "align_standard_term") {
+    const rawCandidates = Array.isArray(state.candidate_standards)
+      ? state.candidate_standards
+      : []
+    const allowedCuries = new Set<string>()
+    for (const item of rawCandidates) {
+      if (typeof item === "string" && item.trim()) {
+        allowedCuries.add(item.trim())
+      } else if (
+        item &&
+        typeof item === "object" &&
+        typeof (item as Record<string, unknown>).curie === "string"
+      ) {
+        allowedCuries.add(
+          String((item as Record<string, unknown>).curie).trim()
+        )
+      }
+    }
+    if (typeof output.choice !== "string") {
+      errors.push("align_standard_term requires string choice")
+    } else if (output.choice !== "NONE") {
+      const curie = output.choice.startsWith("subClassOf:")
+        ? output.choice.slice("subClassOf:".length)
+        : output.choice
+      if (!allowedCuries.has(curie)) {
+        errors.push(
+          `align_standard_term choice '${output.choice}' must be 'NONE', '<curie>', or 'subClassOf:<curie>' in candidate_standards`
+        )
+      }
     }
   }
 

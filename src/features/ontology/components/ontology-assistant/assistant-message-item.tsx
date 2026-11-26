@@ -3,8 +3,10 @@
 import { useState } from "react"
 import { ChevronDown, ChevronRight, Wrench } from "lucide-react"
 
+import { formatAssistantToolArgsPreview } from "@/features/ontology/schemas/assistant-stream"
 import { cn } from "@/lib/utils"
 import type { TriageResolutionSelection } from "./a2ui/apply-triage-resolution"
+import { CqInspectorCard } from "./cq-inspector-card"
 import { ProposedChangesCard } from "./proposed-changes-card"
 import type { OntologyAssistantMessage } from "./types"
 
@@ -67,20 +69,30 @@ export function AssistantMessageItem({
             </button>
             {toolsExpanded && (
               <ul className="mt-1 space-y-1 rounded border border-border/50 bg-background/70 p-2 text-[11px] text-muted-foreground">
-                {inspectedTools.map((record, idx) => (
-                  <li key={`${record.tool}-${idx}`} className="truncate">
-                    <span className="font-mono font-medium text-foreground">
-                      {record.tool}
-                    </span>
-                    {record.summary ? ` — ${record.summary}` : ""}
-                  </li>
-                ))}
+                {inspectedTools.map((record, idx) => {
+                  const argsPreview = formatAssistantToolArgsPreview(
+                    record.args
+                  )
+                  return (
+                    <li key={`${record.tool}-${idx}`} className="truncate">
+                      <span className="font-mono font-medium text-foreground">
+                        {record.tool}
+                        {argsPreview ? `(${argsPreview})` : ""}
+                      </span>
+                      {record.summary ? ` — ${record.summary}` : ""}
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </div>
         )}
 
         <p className="break-words whitespace-pre-wrap">{message.content}</p>
+
+        {!isUser && message.cqDetails && message.cqDetails.length > 0 && (
+          <CqInspectorCard cqDetails={message.cqDetails} />
+        )}
 
         {!isUser && message.proposal && (
           <ProposedChangesCard

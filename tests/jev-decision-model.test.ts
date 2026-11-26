@@ -5,6 +5,7 @@ import test from "node:test"
 import { pathToFileURL } from "node:url"
 
 import { JEV_DECISION_JSON_SCHEMA } from "@/features/ontology/schemas/jev-decision"
+import { createReadTools } from "@/features/ontology/server/assistant-tools/read-tools"
 import {
   evaluateJevDecision,
   extractLogprobConfidence,
@@ -14,6 +15,10 @@ import {
   serializeOperationForJev,
 } from "@/features/ontology/server/decision-model/subgraph-serializer"
 import { triageProposal } from "@/features/ontology/server/decision-model/triage-proposal"
+import {
+  getBuiltinOhiStandardTerms,
+  searchAllStandardTerms,
+} from "@/features/ontology/server/ohi/standard-terms"
 import { applyTriageResolutionToOperation } from "@/features/ontology/components/ontology-assistant/a2ui/apply-triage-resolution"
 import { callOpenAiCompatibleApi } from "@/server/llm/providers/openai-compatible"
 import type { ProposedChangePlan } from "@/features/ontology/server/assistant-tools/types"
@@ -495,6 +500,467 @@ test("A2UI and UI SDK triage widgets render cleanly in SSR DOM", () => {
     assert.ok(html.includes('data-a2ui-version="v0.9"'))
     assert.ok(html.includes('data-ui-sdk-listbox="true"'))
     assert.ok(html.includes("Confirm Parent"))
+  `
+
+  const tsxBin = path.join(repoRoot, "node_modules/.bin/tsx.cmd")
+  if (process.platform === "win32") {
+    execFileSync(
+      "cmd.exe",
+      ["/c", tsxBin, "--input-type=module", "-e", script],
+      {
+        cwd: repoRoot,
+        stdio: "pipe",
+      }
+    )
+  } else {
+    execFileSync(
+      path.join(repoRoot, "node_modules/.bin/tsx"),
+      ["--input-type=module", "-e", script],
+      { cwd: repoRoot, stdio: "pipe" }
+    )
+  }
+})
+
+test("searchAllStandardTerms searches built-in ohi.dev packages and user-added standards", async () => {
+  const builtin = getBuiltinOhiStandardTerms()
+  assert.ok(builtin.some((t) => t.curie === "sosa:Observation"))
+  assert.ok(builtin.some((t) => t.curie === "prov:Activity"))
+
+  const mergedMatches = await searchAllStandardTerms("PurchaseOrder", {
+    preloadedTerms: [
+      {
+        curie: "erp:PurchaseOrder",
+        iri: "https://example.org/erp/PurchaseOrder",
+        label: "PurchaseOrder",
+        type: "class",
+        description: "User-added ERP buyer purchase order",
+        synonyms: ["PO"],
+        standardPrefix: "erp",
+        standardName: "Enterprise ERP Standard",
+        source: "user_standard",
+      },
+      ...builtin,
+    ],
+  })
+
+  assert.equal(mergedMatches[0]?.curie, "erp:PurchaseOrder")
+  assert.equal(mergedMatches[0]?.source, "user_standard")
+})
+
+test("list_cqs and get_cq_details match View-Questions partial/full coverage and multi-hop details", async () => {
+  const mockClasses = [
+    {
+      id: "Station",
+      ontology_id: "onto-1",
+      module_id: "iot",
+      name: "Station",
+      description: "Monitoring station",
+      parent_class_id: null,
+      attributes: [
+        {
+          id: "Station.code",
+          class_id: "Station",
+          name: "code",
+          data_type: "xsd:string",
+          required: true,
+          description: "Station code",
+        },
+      ],
+    },
+    {
+      id: "Sensor",
+      ontology_id: "onto-1",
+      module_id: "iot",
+      name: "Sensor",
+      description: "Physical sensor",
+      parent_class_id: null,
+      attributes: [],
+    },
+  ]
+  const mockRelations = [
+    {
+      id: "hostsSensor",
+      ontology_id: "onto-1",
+      name: "hostsSensor",
+      domain_class_id: "Station",
+      range_class_id: "Sensor",
+      description: "Station hosts sensor",
+      inverse_name: null,
+      cardinality: null,
+      instance_policy: "open",
+    },
+  ]
+  const mockCqs = [
+    {
+      id: "cq-1",
+      ontology_id: "onto-1",
+      question: "Which stations host sensors measuring temperature?",
+      subject_class_id: "Station",
+      predicate_relation_id: "hostsSensor",
+      object_class_id: "Sensor",
+      subject_example_id: null,
+      predicate_example_id: null,
+      object_example_id: null,
+      sort_order: 0,
+      modules: [{ id: "iot", name: "IoT Monitoring" }],
+      triples: [
+        {
+          id: "t1",
+          cq_id: "cq-1",
+          sort_order: 0,
+          subject_class_id: "Station",
+          predicate_relation_id: "hostsSensor",
+          object_class_id: "Sensor",
+          subject_example_id: null,
+          predicate_example_id: null,
+          object_example_id: null,
+        },
+        {
+          id: "t2",
+          cq_id: "cq-1",
+          sort_order: 1,
+          subject_class_id: "Sensor",
+          predicate_relation_id: "measures",
+          object_class_id: "Temperature",
+          subject_example_id: null,
+          predicate_example_id: null,
+          object_example_id: null,
+        },
+      ],
+    },
+  ]
+
+  const tools = createReadTools({
+    getOntologyCQs: async () => mockCqs as never,
+    getOntologyClasses: async () => mockClasses as never,
+    getOntologyRelations: async () => mockRelations as never,
+    loadCanonicalOntology: async () => ({ notes: [], examples: [] }) as never,
+    searchAllStandardTerms: async () => [
+      {
+        curie: "sosa:Sensor",
+        iri: "http://www.w3.org/ns/sosa/Sensor",
+        label: "Sensor",
+        type: "class",
+        description: "Device producing observations",
+        synonyms: [],
+        standardPrefix: "sosa",
+        standardName: "W3C SOSA",
+        source: "builtin_ohi",
+      },
+    ],
+  })
+
+  const listResult = (await tools.list_cqs.execute(
+    { groupKey: "shared" },
+    { ontologyId: "onto-1" }
+  )) as {
+    partialCount: number
+    fullCount: number
+    competencyQuestions: Array<{
+      coverageStatus: string
+      status: string
+      mappedTriples: number
+      totalTriples: number
+    }>
+  }
+
+  assert.equal(listResult.partialCount, 1)
+  assert.equal(listResult.fullCount, 0)
+  assert.equal(listResult.competencyQuestions[0]?.coverageStatus, "partial")
+  assert.equal(listResult.competencyQuestions[0]?.status, "uncovered")
+  assert.equal(listResult.competencyQuestions[0]?.mappedTriples, 1)
+  assert.equal(listResult.competencyQuestions[0]?.totalTriples, 2)
+
+  const detailResult = (await tools.get_cq_details.execute(
+    { groupKey: "shared" },
+    { ontologyId: "onto-1", cqId: "cq-1" }
+  )) as {
+    cqDetails: Array<{
+      linkedClasses?: Array<{ id: string }>
+      linkedRelations?: Array<{ id: string }>
+      candidateStandardTerms?: Array<{ curie: string }>
+    }>
+  }
+
+  assert.equal(detailResult.cqDetails[0]?.linkedClasses?.length, 2)
+  assert.equal(
+    detailResult.cqDetails[0]?.linkedRelations?.[0]?.id,
+    "hostsSensor"
+  )
+  assert.equal(
+    detailResult.cqDetails[0]?.candidateStandardTerms?.[0]?.curie,
+    "sosa:Sensor"
+  )
+})
+
+test("validate_cq_hop_pattern and align_standard_term serialize and resolve cleanly", () => {
+  const ctxWithStd = buildOntologyContextSnapshot({
+    ontology: { id: "onto-1", name: "Sensor Net" },
+    classes: [
+      { id: "Station", name: "Station", moduleId: "iot", parentClassId: null },
+    ],
+    relations: [],
+    cqs: [
+      {
+        id: "cq-1",
+        question: "Which stations host temperature sensors?",
+        hops: [],
+      },
+    ],
+    standardTerms: [
+      {
+        curie: "sosa:Sensor",
+        label: "Sensor",
+        type: "class",
+        description: "Physical device sensing an observable property.",
+        standardPrefix: "sosa",
+        source: "builtin_ohi",
+      },
+    ],
+  })
+
+  const cqQuery = serializeOperationForJev(
+    {
+      index: 0,
+      tool: "link_cq_triple",
+      kind: "cq",
+      summary: "Link hops",
+      isDestructive: false,
+      args: {
+        ontologyId: "onto-1",
+        cqId: "cq-1",
+        triples: [
+          {
+            subjectClassId: "Station",
+            predicateRelationId: "hostsSensor",
+            objectClassId: "Sensor",
+          },
+          {
+            subjectClassId: "BrokenNode",
+            predicateRelationId: "measures",
+            objectClassId: "Temperature",
+          },
+        ],
+      },
+    },
+    ctxWithStd
+  )
+  assert.equal(cqQuery?.task, "validate_cq_hop_pattern")
+
+  const stdQuery = serializeOperationForJev(
+    {
+      index: 1,
+      tool: "create_class",
+      kind: "create",
+      summary: "Create Sensor",
+      isDestructive: false,
+      args: {
+        ontologyId: "onto-1",
+        name: "Sensor",
+        description: "Physical sensing device",
+      },
+    },
+    ctxWithStd
+  )
+  assert.equal(stdQuery?.task, "align_standard_term")
+
+  const fixedHops = applyTriageResolutionToOperation(
+    {
+      index: 0,
+      tool: "link_cq_triple",
+      kind: "cq",
+      summary: "Link hops",
+      isDestructive: false,
+      args: {
+        ontologyId: "onto-1",
+        cqId: "cq-1",
+        triples: [
+          {
+            subjectClassId: "Station",
+            predicateRelationId: "hostsSensor",
+            objectClassId: "Sensor",
+          },
+          {
+            subjectClassId: "BrokenNode",
+            predicateRelationId: "measures",
+            objectClassId: "Temperature",
+          },
+        ],
+      },
+    },
+    {
+      operationIndex: 0,
+      tool: "link_cq_triple",
+      task: "validate_cq_hop_pattern",
+      state: {},
+      output: {
+        rationale: "Chain disconnected",
+        decision_type: "noul",
+        choice: null,
+        noul_valid: false,
+        score: 0.2,
+        confidence: 0.9,
+        ui_action: "review_cq_hops",
+      },
+      verbalizedConfidence: 0.9,
+      logprobConfidence: 0.9,
+      effectiveConfidence: 0.9,
+      effectiveUiAction: "review_cq_hops",
+      latencyMs: 10,
+      surface: {
+        surfaceId: "a2ui_review_cq_hops",
+        version: "v0.9",
+        title: "Review",
+        badge: "Incomplete",
+        summary: "Chain broken",
+        candidateName: "CQ",
+        options: [],
+        recommendedChoice: null,
+        components: [],
+      },
+    },
+    { kind: "review_cq_hops", action: "Auto-Chain Disconnected Hops" }
+  )
+
+  const resolvedTriples = fixedHops.operation.args.triples as Array<
+    Record<string, unknown>
+  >
+  assert.equal(resolvedTriples[1]?.subjectClassId, "Sensor")
+})
+
+test("CqInspectorCard and new A2UI CQ/Standard widgets render cleanly in SSR DOM", () => {
+  const repoRoot = process.cwd()
+  const cqCardUrl = pathToFileURL(
+    path.join(
+      repoRoot,
+      "src/features/ontology/components/ontology-assistant/cq-inspector-card.tsx"
+    )
+  ).href
+  const triageSurfaceUrl = pathToFileURL(
+    path.join(
+      repoRoot,
+      "src/features/ontology/components/ontology-assistant/a2ui/jev-triage-surface.tsx"
+    )
+  ).href
+
+  const script = `
+    import assert from "node:assert/strict"
+    import React from "react"
+    import { renderToStaticMarkup } from "react-dom/server"
+    import { CqInspectorCard } from ${JSON.stringify(cqCardUrl)}
+    import { JevTriageSurface } from ${JSON.stringify(triageSurfaceUrl)}
+
+    const cqHtml = renderToStaticMarkup(
+      React.createElement(CqInspectorCard, {
+        cqDetails: [
+          {
+            id: "cq-1",
+            question: "Which sensors observe ambient temperature?",
+            coverageStatus: "partial",
+            mappedTriples: 1,
+            totalTriples: 2,
+            modules: [{ id: "iot", name: "IoT" }],
+            hops: [
+              {
+                sortOrder: 0,
+                subjectClassId: "Station",
+                subjectClassName: "Station",
+                predicateRelationId: "hostsSensor",
+                predicateRelationName: "hostsSensor",
+                objectClassId: "Sensor",
+                objectClassName: "Sensor",
+                isComplete: true,
+                isConnectedToPrev: true,
+              },
+              {
+                sortOrder: 1,
+                subjectClassId: "Sensor",
+                subjectClassName: "Sensor",
+                predicateRelationId: null,
+                predicateRelationName: null,
+                objectClassId: null,
+                objectClassName: null,
+                isComplete: false,
+                isConnectedToPrev: true,
+              },
+            ],
+            linkedClasses: [
+              {
+                id: "Sensor",
+                name: "Sensor",
+                description: "Device",
+                parentClassId: "Device",
+                attributeNames: ["serial (xsd:string)"],
+                notes: [],
+                examples: [],
+              },
+            ],
+            candidateStandardTerms: [
+              {
+                curie: "sosa:Sensor",
+                label: "Sensor",
+                type: "class",
+                source: "builtin_ohi",
+                standardPrefix: "sosa",
+                description: "SOSA Sensor",
+              },
+            ],
+          },
+        ],
+      })
+    )
+
+    assert.ok(cqHtml.includes('data-cq-inspector="true"'))
+    assert.ok(cqHtml.includes("Partial Coverage (1/2 hops)"))
+    assert.ok(cqHtml.includes("sosa:Sensor"))
+
+    const stdHtml = renderToStaticMarkup(
+      React.createElement(JevTriageSurface, {
+        onResolve: () => {},
+        result: {
+          operationIndex: 0,
+          tool: "create_class",
+          task: "align_standard_term",
+          state: {},
+          output: {
+            rationale: "Matches sosa:Sensor",
+            decision_type: "choice",
+            choice: "subClassOf:sosa:Sensor",
+            noul_valid: null,
+            score: null,
+            confidence: 0.68,
+            ui_action: "align_standard",
+          },
+          verbalizedConfidence: 0.68,
+          logprobConfidence: 0.68,
+          effectiveConfidence: 0.68,
+          effectiveUiAction: "align_standard",
+          latencyMs: 12,
+          surface: {
+            surfaceId: "a2ui_align_standard",
+            version: "v0.9",
+            title: "Align Concept to OHI / User Standard",
+            badge: "68% conf",
+            summary: "Matches sosa:Sensor",
+            candidateName: "ThermalSensor",
+            standardCandidates: [
+              {
+                curie: "sosa:Sensor",
+                label: "Sensor",
+                source: "builtin_ohi",
+                description: "SOSA Sensor",
+              },
+            ],
+            options: ["subClassOf:sosa:Sensor", "sosa:Sensor", "NONE"],
+            recommendedChoice: "subClassOf:sosa:Sensor",
+            components: [],
+          },
+        },
+      })
+    )
+    assert.ok(stdHtml.includes('data-a2ui-surface="a2ui_align_standard"'))
+    assert.ok(stdHtml.includes('data-ui-sdk-listbox="true"'))
+    assert.ok(stdHtml.includes("Apply Standard Alignment"))
   `
 
   const tsxBin = path.join(repoRoot, "node_modules/.bin/tsx.cmd")

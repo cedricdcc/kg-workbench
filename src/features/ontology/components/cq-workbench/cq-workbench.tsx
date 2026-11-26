@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import type { OntologyModule, OntologyRelation } from "@/domain/ontology"
+import { PaneResizeHandle } from "@/components/shared/pane-resize-handle"
+import { useResizablePane } from "@/hooks/use-resizable-pane"
 import type {
   OntologyClassWithAttributes,
   OntologyCQWithModules,
@@ -55,6 +57,12 @@ export function CqWorkbench({
     cqs.length > 0 ? cqs[0].id : null
   )
   const [aiGenerateOpen, setAiGenerateOpen] = useState(false)
+  const { width: cqListWidth, setWidth: setCqListWidth } = useResizablePane({
+    storageKey: "cq-list",
+    defaultWidth: 380,
+    minWidth: 260,
+    maxWidth: 600,
+  })
 
   // 1. Evaluate coverage for all CQs
   const { summary, evaluationsById } = useMemo(() => {
@@ -313,10 +321,13 @@ export function CqWorkbench({
         onAiDraft={() => setAiGenerateOpen(true)}
       />
 
-      {/* Main Split Workbench: List (Fixed) | Detail Inspector (Flex-1 Full Screen) */}
-      <div className="flex min-h-0 flex-1">
+      {/* Main Split Workbench: List (Resizable) | Detail Inspector (Flex-1) */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left/Center Pane: CQ List Panel */}
-        <div className="w-[360px] shrink-0 border-r border-border/60 lg:w-[400px]">
+        <div
+          style={{ width: cqListWidth }}
+          className="flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/60"
+        >
           <CqListPanel
             cqs={filteredCqs}
             evaluationsById={evaluationsById}
@@ -330,8 +341,18 @@ export function CqWorkbench({
           />
         </div>
 
+        <PaneResizeHandle
+          width={cqListWidth}
+          minWidth={260}
+          maxWidth={600}
+          defaultWidth={380}
+          direction="left-to-right"
+          onWidthChange={setCqListWidth}
+          ariaLabel="Resize competency question list"
+        />
+
         {/* Right Pane: Concept Mapping & Detail Inspector */}
-        <div className="min-w-0 flex-1 bg-card/20">
+        <div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-card/20">
           <CqDetailPanel
             cq={activeCq}
             classes={classes}

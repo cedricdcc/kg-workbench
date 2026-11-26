@@ -23,6 +23,14 @@ export const routes = {
     ontology: {
       assistant: "/api/ontology/assistant",
       assistantApply: "/api/ontology/assistant/apply",
+      assistantConversations: "/api/ontology/assistant/conversations",
+      assistantConversation: (id: string) =>
+        `/api/ontology/assistant/conversations/${encodeURIComponent(id)}`,
+      assistantConversationMessage: (
+        conversationId: string,
+        messageId: string
+      ) =>
+        `/api/ontology/assistant/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
       decisionFeedback: "/api/ontology/decision-feedback",
       decisionFeedbackExport: "/api/ontology/decision-feedback/export",
     },

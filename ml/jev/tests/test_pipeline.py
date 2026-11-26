@@ -68,6 +68,47 @@ class TestJevPipeline(unittest.TestCase):
         self.assertEqual(len(chatml["messages"]), 3)
         self.assertEqual(chatml["messages"][2]["role"], "assistant")
 
+        valid_hop = {
+            "task": "validate_cq_hop_pattern",
+            "state": {
+                "ontology": "Test",
+                "question": "Which sensors measure heat?",
+                "hops": [
+                    {"subject": "Station", "predicate": "hosts", "object": "Sensor"},
+                    {"subject": "Sensor", "predicate": "measures", "object": "Heat"},
+                ],
+            },
+            "target_output": {
+                "rationale": "Valid 2-hop chain.",
+                "decision_type": "noul",
+                "choice": None,
+                "noul_valid": True,
+                "score": 0.94,
+                "confidence": 0.92,
+                "ui_action": "auto_stage",
+            },
+        }
+        self.assertEqual(validate_training_record(valid_hop), [])
+
+        valid_std = {
+            "task": "align_standard_term",
+            "state": {
+                "ontology": "Test",
+                "candidate_concept": "ThermalReading",
+                "candidate_standards": [{"curie": "sosa:Observation"}, {"curie": "erp:PurchaseOrder"}],
+            },
+            "target_output": {
+                "rationale": "Specializes sosa:Observation.",
+                "decision_type": "choice",
+                "choice": "subClassOf:sosa:Observation",
+                "noul_valid": None,
+                "score": None,
+                "confidence": 0.91,
+                "ui_action": "auto_stage",
+            },
+        }
+        self.assertEqual(validate_training_record(valid_std), [])
+
     def test_extract_perturb_merge_and_zero_leakage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

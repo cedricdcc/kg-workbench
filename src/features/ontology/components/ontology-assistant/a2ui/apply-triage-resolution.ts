@@ -27,6 +27,17 @@ export type TriageResolutionSelection =
       entityKind: "class" | "attribute" | "relation"
       rangeClassId?: string
     }
+  | {
+      kind: "review_cq_hops"
+      action:
+        | "Keep Proposed Hops"
+        | "Auto-Chain Disconnected Hops"
+        | "Drop Incomplete Hops"
+    }
+  | {
+      kind: "align_standard"
+      alignment: string
+    }
 
 function cloneArgs(args: Record<string, unknown>): Record<string, unknown> {
   return { ...args }
@@ -178,6 +189,107 @@ export function applyTriageResolutionToOperation(
         choice: "NONE",
         noul_valid: true,
         score: 0.1,
+        confidence: 1,
+        ui_action: "auto_stage",
+      },
+    }
+  }
+
+  if (selection.kind === "review_cq_hops") {
+    const rawHops = Array.isArray(nextArgs.triples)
+      ? (nextArgs.triples as Array<Record<string, unknown>>)
+      : []
+
+    let adjusted = rawHops.map((h) => ({ ...h }))
+    if (
+      selection.action === "Auto-Chain Disconnected Hops" &&
+      adjusted.length > 1
+    ) {
+      for (let i = 1; i < adjusted.length; i++) {
+        const prevObj = adjusted[i - 1]?.objectClassId
+        if (typeof prevObj === "string" && prevObj.trim()) {
+          adjusted[i].subjectClassId = prevObj
+        }
+      }
+    } else if (selection.action === "Drop Incomplete Hops") {
+      adjusted = adjusted.filter(
+        (h) =>
+          Boolean(h.subjectClassId) &&
+          Boolean(h.predicateRelationId) &&
+          Boolean(h.objectClassId)
+      )
+    }
+
+    if (adjusted.length > 0) {
+      nextArgs.triples = adjusted
+    }
+    const chainText = adjusted
+      .map(
+        (h) =>
+          `${String(h.subjectClassId ?? "?")} -[${String(h.predicateRelationId ?? "?")}]-> ${String(h.objectClassId ?? "?")}`
+      )
+      .join(" -> ")
+
+    return {
+      operation: {
+        ...operation,
+        args: nextArgs,
+        summary: `~ Link ${adjusted.length} hop(s): ${chainText}`,
+      },
+      humanOutput: {
+        rationale: `User resolved CQ hop pattern via '${selection.action}'.`,
+        decision_type: "noul",
+        choice: null,
+        noul_valid: true,
+        score: 1,
+        confidence: 1,
+        ui_action: "auto_stage",
+      },
+    }
+  }
+
+  if (selection.kind === "align_standard") {
+    const conceptName = asNonEmptyString(
+      nextArgs.name,
+      triageResult.surface.candidateName
+    )
+    const alignment = selection.alignment.trim()
+    let nextSummary = operation.summary
+
+    if (alignment && alignment !== "NONE") {
+      const isSubclass = alignment.startsWith("subClassOf:")
+      const curie = isSubclass
+        ? alignment.slice("subClassOf:".length)
+        : alignment
+      const prevDesc =
+        typeof nextArgs.description === "string"
+          ? nextArgs.description.trim()
+          : ""
+      const tag = isSubclass
+        ? `[Aligned subClassOf ${curie}]`
+        : `[Aligned standard ${curie}]`
+      nextArgs.description = prevDesc ? `${prevDesc} ${tag}` : tag
+      if (!isSubclass && curie.includes(":")) {
+        const localName = curie.split(":").pop()
+        if (localName && operation.tool === "create_class") {
+          nextArgs.name = localName
+        }
+      }
+      nextSummary = `${operation.summary} (${tag})`
+    }
+
+    return {
+      operation: {
+        ...operation,
+        args: nextArgs,
+        summary: nextSummary,
+      },
+      humanOutput: {
+        rationale: `User aligned '${conceptName}' to '${alignment || "NONE"}'.`,
+        decision_type: "choice",
+        choice: alignment || "NONE",
+        noul_valid: null,
+        score: null,
         confidence: 1,
         ui_action: "auto_stage",
       },

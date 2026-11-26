@@ -159,6 +159,105 @@ function buildSurfacePayload(
     }
   }
 
+  if (effectiveUiAction === "review_cq_hops") {
+    const rawHops = Array.isArray(query.state.hops) ? query.state.hops : []
+    const hops = rawHops
+      .filter((h): h is Record<string, unknown> =>
+        Boolean(h && typeof h === "object")
+      )
+      .map((h) => ({
+        subject: typeof h.subject === "string" ? h.subject : null,
+        predicate: typeof h.predicate === "string" ? h.predicate : null,
+        object: typeof h.object === "string" ? h.object : null,
+      }))
+    const options = [
+      "Keep Proposed Hops",
+      "Auto-Chain Disconnected Hops",
+      "Drop Incomplete Hops",
+    ]
+    return {
+      surfaceId: "a2ui_review_cq_hops",
+      version: "v0.9",
+      title: "Review Multi-Hop CQ Graph Pattern",
+      badge:
+        output.noul_valid === false
+          ? `Incomplete (${pct}%)`
+          : `Check (${pct}%)`,
+      summary: output.rationale,
+      candidateName: query.candidateName,
+      hops,
+      options,
+      recommendedChoice:
+        output.noul_valid === false
+          ? "Auto-Chain Disconnected Hops"
+          : "Keep Proposed Hops",
+      components: [
+        {
+          id: `a2ui-cqhops-${query.operationIndex}`,
+          component: "CqHopReviewWidget",
+          props: {
+            question: query.candidateName,
+            hops,
+            options,
+          },
+        },
+      ],
+    }
+  }
+
+  if (effectiveUiAction === "align_standard") {
+    const rawCands = Array.isArray(query.state.candidate_standards)
+      ? query.state.candidate_standards
+      : []
+    const standardCandidates = rawCands
+      .filter((c): c is Record<string, unknown> =>
+        Boolean(c && typeof c === "object")
+      )
+      .map((c) => ({
+        curie: String(c.curie ?? ""),
+        label: String(c.label ?? c.curie ?? ""),
+        source: String(c.source ?? "ohi"),
+        description:
+          typeof c.description === "string" ? c.description : undefined,
+      }))
+      .filter((c) => c.curie.length > 0)
+
+    const optionSet = new Set<string>()
+    if (output.choice && output.choice !== "NONE") {
+      optionSet.add(output.choice)
+    }
+    for (const c of standardCandidates) {
+      optionSet.add(c.curie)
+      optionSet.add(`subClassOf:${c.curie}`)
+    }
+    optionSet.add("NONE")
+    const options = Array.from(optionSet)
+
+    return {
+      surfaceId: "a2ui_align_standard",
+      version: "v0.9",
+      title: "Align Concept to OHI / User Standard",
+      badge: `${pct}% conf`,
+      summary: output.rationale,
+      candidateName: query.candidateName,
+      standardCandidates,
+      options,
+      recommendedChoice: output.choice ?? "NONE",
+      components: [
+        {
+          id: `a2ui-std-${query.operationIndex}`,
+          component: "StandardAlignmentWidget",
+          props: {
+            candidateConcept: query.candidateName,
+            standardCandidates,
+            options,
+            recommended: output.choice ?? "NONE",
+          },
+        },
+      ],
+    }
+  }
+
   return {
     surfaceId: "a2ui_clarify_entity_kind",
     version: "v0.9",

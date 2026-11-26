@@ -507,3 +507,51 @@ export const ontologyDecisionFeedback = pgTable("ontology_decision_feedback", {
   ui_action: text("ui_action").notNull(),
   created_at: created_at(),
 })
+
+export const ontologyAssistantConversations = pgTable(
+  "ontology_assistant_conversations",
+  {
+    id: generatedId(),
+    ontology_id: uuid("ontology_id")
+      .references(() => ontologyDocuments.id, { onDelete: "cascade" })
+      .notNull(),
+    group_key: text("group_key").notNull().default("shared"),
+    title: text("title").notNull().default("New Chat"),
+    created_at: created_at(),
+    updated_at: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "string",
+    }).defaultNow(),
+  }
+)
+
+export const ontologyAssistantMessages = pgTable(
+  "ontology_assistant_messages",
+  {
+    id: generatedId(),
+    conversation_id: uuid("conversation_id")
+      .references(() => ontologyAssistantConversations.id, {
+        onDelete: "cascade",
+      })
+      .notNull(),
+    role: text("role").notNull(), // 'user' | 'assistant'
+    content: text("content").notNull(),
+    inspected_tools: jsonb("inspected_tools").$type<Array<{
+      tool: string
+      args: Record<string, unknown>
+      summary: string
+    }> | null>(),
+    proposal: jsonb("proposal").$type<Record<string, unknown> | null>(),
+    cq_details: jsonb("cq_details").$type<Array<
+      Record<string, unknown>
+    > | null>(),
+    triage: jsonb("triage").$type<Record<string, unknown> | null>(),
+    resolved_triage_indices: jsonb("resolved_triage_indices").$type<
+      number[] | null
+    >(),
+    proposal_status: text("proposal_status"),
+    applied_count: integer("applied_count"),
+    apply_error: text("apply_error"),
+    created_at: created_at(),
+  }
+)

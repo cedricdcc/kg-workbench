@@ -100,9 +100,14 @@ def compute_brier_and_ece(probs: list[float], corrects: list[int], num_bins: int
 
 
 def _is_prediction_correct(task: str, pred: dict[str, Any], target: dict[str, Any]) -> bool:
-    if task in ("classify_entity_kind", "select_parent_class", "select_a2ui_widget"):
+    if task in (
+        "classify_entity_kind",
+        "select_parent_class",
+        "select_a2ui_widget",
+        "align_standard_term",
+    ):
         return pred.get("choice") == target.get("choice")
-    if task in ("validate_domain_range", "detect_duplicate_concept"):
+    if task in ("validate_domain_range", "detect_duplicate_concept", "validate_cq_hop_pattern"):
         return pred.get("noul_valid") == target.get("noul_valid")
     return False
 
@@ -193,6 +198,44 @@ def _mock_predict(row: dict[str, Any]) -> tuple[dict[str, Any], float]:
             "ui_action": ui,
         }
         return out, conf
+
+    if task == "validate_cq_hop_pattern":
+        hops = state.get("hops") or []
+        has_null = any(not h.get("subject") or not h.get("predicate") or not h.get("object") for h in hops if isinstance(h, dict))
+        disconnected = any(
+            isinstance(hops[i], dict)
+            and isinstance(hops[i + 1], dict)
+            and hops[i].get("object") != hops[i + 1].get("subject")
+            for i in range(len(hops) - 1)
+        )
+        if has_null or disconnected or not hops:
+            noul_valid, score, conf, ui = False, 0.18, 0.91, "review_cq_hops"
+        elif len(hops) == 1 and "?" in str(state.get("question", "")):
+            noul_valid, score, conf, ui = True, 0.60, 0.60, "review_cq_hops"
+        else:
+            noul_valid, score, conf, ui = True, 0.93, 0.91, "auto_stage"
+        return {
+            "rationale": "Heuristic check of CQ hop chain connectivity and coverage.",
+            "decision_type": "noul",
+            "choice": None,
+            "noul_valid": noul_valid,
+            "score": score,
+            "confidence": conf,
+            "ui_action": ui,
+        }, conf
+
+    if task == "align_standard_term":
+        cand_list = state.get("candidate_standards") or []
+        first = cand_list[0]["curie"] if cand_list and isinstance(cand_list[0], dict) else (cand_list[0] if cand_list else "NONE")
+        return {
+            "rationale": f"Heuristic standard alignment selecting '{first}'.",
+            "decision_type": "choice",
+            "choice": str(first),
+            "noul_valid": None,
+            "score": None,
+            "confidence": 0.64,
+            "ui_action": "align_standard",
+        }, 0.64
 
     # select_a2ui_widget
     signals = state.get("signals") or {}

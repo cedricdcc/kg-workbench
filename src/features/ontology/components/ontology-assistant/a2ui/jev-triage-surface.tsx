@@ -4,10 +4,12 @@ import { CheckCircle2, Sparkles } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import type { OperationTriageResult } from "@/features/ontology/schemas/jev-decision"
 import type { TriageResolutionSelection } from "./apply-triage-resolution"
+import { CqHopReviewWidget } from "./cq-hop-review-widget"
 import { DomainRangeEditorWidget } from "./domain-range-editor-widget"
 import { DuplicateResolverWidget } from "./duplicate-resolver-widget"
 import { EntityKindClarifierWidget } from "./entity-kind-clarifier-widget"
 import { ParentDisambiguatorWidget } from "./parent-disambiguator-widget"
+import { StandardAlignmentWidget } from "./standard-alignment-widget"
 
 export interface JevTriageSurfaceProps {
   result: OperationTriageResult
@@ -112,6 +114,15 @@ export function JevTriageSurface({
       )}
       {surface.surfaceId === "a2ui_clarify_entity_kind" && (
         <EntityKindClarifierWidget
+          surface={surface}
+          onResolve={handleWidgetResolve}
+        />
+      )}
+      {surface.surfaceId === "a2ui_review_cq_hops" && (
+        <CqHopReviewWidget surface={surface} onResolve={handleWidgetResolve} />
+      )}
+      {surface.surfaceId === "a2ui_align_standard" && (
+        <StandardAlignmentWidget
           surface={surface}
           onResolve={handleWidgetResolve}
         />

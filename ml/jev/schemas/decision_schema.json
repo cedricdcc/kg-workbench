@@ -45,7 +45,9 @@
         "disambiguate_parent",
         "edit_domain_range",
         "resolve_duplicate",
-        "clarify_entity_kind"
+        "clarify_entity_kind",
+        "review_cq_hops",
+        "align_standard"
       ]
     }
   }

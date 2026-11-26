@@ -96,6 +96,32 @@ def build_a2ui_preview(
             "options": ["Reuse Existing Class", "Add as Subclass (is_a)", "Keep Both Distinct"],
             "summary": output.get("rationale", ""),
         }
+    elif effective_action == "review_cq_hops":
+        hops = state.get("hops") or []
+        surface = {
+            "surfaceId": "a2ui_review_cq_hops",
+            "title": "Review Multi-Hop CQ Graph Pattern",
+            "badge": f"Validity={noul_valid} ({conf:.0%})",
+            "question": state.get("question") or "",
+            "hops": hops,
+            "options": ["Keep Proposed Hops", "Auto-Chain Disconnected Hops", "Drop Incomplete Hops"],
+            "summary": output.get("rationale", ""),
+        }
+    elif effective_action == "align_standard":
+        raw_cands = state.get("candidate_standards") or []
+        opts = [
+            (c["curie"] if isinstance(c, dict) else str(c))
+            for c in raw_cands
+        ]
+        surface = {
+            "surfaceId": "a2ui_align_standard",
+            "title": "Align to OHI / Reference Standard",
+            "badge": f"Confidence {conf:.0%}",
+            "candidateConcept": state.get("candidate_concept") or "",
+            "options": [*opts, "NONE"],
+            "recommended": output.get("choice"),
+            "summary": output.get("rationale", ""),
+        }
     else:
         surface = {
             "surfaceId": "a2ui_clarify_entity_kind",
@@ -130,6 +156,32 @@ def decide_payload(
         output, lp_conf = _mock_predict({"task": task, "state": state, "target_output": {}})
         latency_ms = round((time.perf_counter() - t0) * 1000.0 + 1.2, 2)
         mode = "mock"
+    elif effective_action == "review_cq_hops":
+        hops = state.get("hops") or []
+        surface = {
+            "surfaceId": "a2ui_review_cq_hops",
+            "title": "Review Multi-Hop CQ Graph Pattern",
+            "badge": f"Validity={noul_valid} ({conf:.0%})",
+            "question": state.get("question") or "",
+            "hops": hops,
+            "options": ["Keep Proposed Hops", "Auto-Chain Disconnected Hops", "Drop Incomplete Hops"],
+            "summary": output.get("rationale", ""),
+        }
+    elif effective_action == "align_standard":
+        raw_cands = state.get("candidate_standards") or []
+        opts = [
+            (c["curie"] if isinstance(c, dict) else str(c))
+            for c in raw_cands
+        ]
+        surface = {
+            "surfaceId": "a2ui_align_standard",
+            "title": "Align to OHI / Reference Standard",
+            "badge": f"Confidence {conf:.0%}",
+            "candidateConcept": state.get("candidate_concept") or "",
+            "options": [*opts, "NONE"],
+            "recommended": output.get("choice"),
+            "summary": output.get("rationale", ""),
+        }
     else:
         schema = load_decision_json_schema()
         output, lp_conf, latency_ms, err = call_local_jev(endpoint, model, task, state, schema)

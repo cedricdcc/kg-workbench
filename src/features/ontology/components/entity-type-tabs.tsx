@@ -44,42 +44,42 @@ export function EntityTypeTabs({
       onValueChange={(v) => onTypeChange(v as EntityType)}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="px-2 pt-2">
-        <TabsList className="grid h-8 w-full grid-cols-5 p-0.5">
+      <div className="shrink-0 overflow-x-auto border-b border-border/40 px-2 py-2">
+        <TabsList className="inline-flex h-8 w-max min-w-full items-center justify-start gap-0.5 p-0.5">
           <TabsTrigger
             value="classes"
-            className="px-0.5 text-[10px]"
+            className="shrink-0 px-2 text-xs"
             title={`Classes (${classCount})`}
           >
             Classes ({classCount})
           </TabsTrigger>
           <TabsTrigger
             value="relations"
-            className="px-0.5 text-[10px]"
+            className="shrink-0 px-2 text-xs"
             title={`Relations (${relationCount})`}
           >
-            Rel ({relationCount})
+            Relations ({relationCount})
           </TabsTrigger>
           <TabsTrigger
             value="standards"
-            className="px-0.5 text-[10px]"
+            className="shrink-0 px-2 text-xs"
             title={`Standards (${referenceCount})`}
           >
-            Std ({referenceCount})
+            Standards ({referenceCount})
           </TabsTrigger>
           <TabsTrigger
             value="reasoner"
-            className="px-0.5 text-[10px]"
+            className="shrink-0 px-2 text-xs"
             title="Semantic Reasoner"
           >
             Reasoner
           </TabsTrigger>
           <TabsTrigger
             value="datasets"
-            className="px-0.5 text-[10px]"
+            className="shrink-0 px-2 text-xs"
             title={`Dataset Archive (${datasetCount})`}
           >
-            Data ({datasetCount})
+            Datasets ({datasetCount})
           </TabsTrigger>
         </TabsList>
       </div>

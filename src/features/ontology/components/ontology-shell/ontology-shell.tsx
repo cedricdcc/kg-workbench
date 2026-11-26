@@ -88,6 +88,8 @@ import { syncOhiLockfileAction } from "@/features/ontology/server/actions/ohi-pa
 import { addReferenceOntology } from "@/features/ontology/server/actions/reference-vocabularies"
 import type { RecommendedVocabulary } from "@/features/ontology/server/services/ontology-analysis/analyze-ontology"
 import { OntologyIssuesSheet } from "../ontology-issues"
+import { PaneResizeHandle } from "@/components/shared/pane-resize-handle"
+import { useResizablePane } from "@/hooks/use-resizable-pane"
 
 export interface OntologyShellProps {
   documents: OntologyDocument[]
@@ -167,6 +169,21 @@ export function OntologyShell({
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false)
   const [rightPanelMode, setRightPanelMode] =
     useState<DetailPanelMode>("details")
+  const [questionsAssistantOpen, setQuestionsAssistantOpen] = useState(false)
+  const { width: leftPanelWidth, setWidth: setLeftPanelWidth } =
+    useResizablePane({
+      storageKey: "ontology-left-browser",
+      defaultWidth: 340,
+      minWidth: 240,
+      maxWidth: 580,
+    })
+  const { width: rightPanelWidth, setWidth: setRightPanelWidth } =
+    useResizablePane({
+      storageKey: "ontology-right-panel",
+      defaultWidth: 480,
+      minWidth: 340,
+      maxWidth: 780,
+    })
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [detailsTab, setDetailsTab] = useState<OntologyDetailsTab>("overview")
   const [cqCreateModuleId, setCqCreateModuleId] = useState<string | null>(null)
@@ -256,9 +273,7 @@ export function OntologyShell({
 
   function handleToggleAssistant() {
     if (viewMode === "questions") {
-      handleViewModeChange("schema")
-      setRightPanelMode("assistant")
-      setIsDetailCollapsed(false)
+      setQuestionsAssistantOpen((prev) => !prev)
       return
     }
     if (rightPanelMode === "assistant" && !(isVisual && isDetailCollapsed)) {
@@ -856,7 +871,7 @@ export function OntologyShell({
   )
 
   return (
-    <div className="flex h-screen flex-col">
+    <div className="flex h-screen flex-col overflow-hidden">
       <OntologyHeader
         documents={documents}
         currentDocument={currentDocument}
@@ -874,7 +889,9 @@ export function OntologyShell({
         issuesCounts={issuesCounts}
         onOpenIssuesSheet={() => setIssuesSheetOpen(true)}
         assistantOpen={
-          rightPanelMode === "assistant" && !(isVisual && isDetailCollapsed)
+          viewMode === "questions"
+            ? questionsAssistantOpen
+            : rightPanelMode === "assistant" && !(isVisual && isDetailCollapsed)
         }
         onToggleAssistant={handleToggleAssistant}
       />
@@ -891,130 +908,186 @@ export function OntologyShell({
         onModuleCreated={handleModuleCreated}
       />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {viewMode === "questions" ? (
-          <CqWorkbench
-            ontologyId={currentDocument.id}
-            cqs={cqs}
-            classes={classes}
-            relations={relations}
-            modules={currentDocument.modules}
-            currentModuleId={resolvedActiveModuleId}
-          />
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+              <CqWorkbench
+                ontologyId={currentDocument.id}
+                cqs={cqs}
+                classes={classes}
+                relations={relations}
+                modules={currentDocument.modules}
+                currentModuleId={resolvedActiveModuleId}
+              />
+            </div>
+            {questionsAssistantOpen && (
+              <>
+                <PaneResizeHandle
+                  width={rightPanelWidth}
+                  minWidth={340}
+                  maxWidth={780}
+                  defaultWidth={480}
+                  direction="right-to-left"
+                  onWidthChange={setRightPanelWidth}
+                  ariaLabel="Resize assistant panel"
+                />
+                <DetailPanelShell
+                  title={detailPanelTitle}
+                  isVisual={false}
+                  dockedRight
+                  width={rightPanelWidth}
+                  isCollapsed={false}
+                  onCollapse={() => setQuestionsAssistantOpen(false)}
+                  onExpand={() => setQuestionsAssistantOpen(true)}
+                  activeMode="assistant"
+                  onModeChange={(mode) => {
+                    if (mode === "details") {
+                      setQuestionsAssistantOpen(false)
+                    }
+                  }}
+                  assistantContent={
+                    <OntologyAssistantPanel
+                      key={currentDocument.id}
+                      ontologyId={currentDocument.id}
+                      ontologyName={currentDocument.name}
+                      onAppliedChanges={handleAssistantAppliedChanges}
+                    />
+                  }
+                >
+                  {detailContent}
+                </DetailPanelShell>
+              </>
+            )}
+          </div>
         ) : (
           <>
             {!isVisual && (
-              <LeftBrowserPanel
-                activeType={activeEntityType}
-                onTypeChange={handleTypeChange}
-                classCount={filteredClasses.length}
-                relationCount={filteredRelations.length}
-                referenceCount={referenceVocabularies.length}
-                datasetCount={archivedDatasets.length}
-                classBrowser={
-                  <ClassBrowser
-                    classes={filteredClasses}
-                    relations={filteredRelations}
-                    modules={currentDocument.modules}
-                    notes={classNotes}
-                    examples={classExamples}
-                    ontologyId={currentDocument.id}
-                    languages={languages}
-                    defaultLanguage={currentDocument.default_language}
-                    activeModuleId={resolvedActiveModuleId}
-                    selectedId={resolvedSelectedEntityId}
-                    onSelect={handleSelectClass}
-                    onCreated={handleClassCreated}
-                  />
-                }
-                relationBrowser={
-                  <RelationBrowser
-                    relations={filteredRelations}
-                    relationAttributesByRelation={relationAttributesByRelation}
-                    classMap={classMap}
-                    notes={relationNotes}
-                    examples={relationExamples}
-                    ontologyId={currentDocument.id}
-                    allClasses={classes}
-                    modules={currentDocument.modules}
-                    languages={languages}
-                    defaultLanguage={currentDocument.default_language}
-                    currentModuleId={resolvedActiveModuleId}
-                    selectedId={resolvedSelectedEntityId}
-                    onSelect={handleSelectRelation}
-                    onCreated={handleRelationCreated}
-                  />
-                }
-                referenceBrowser={
-                  <ReferenceBrowser
-                    onOpenManage={() => setReferenceDialogOpen(true)}
-                    selectedTermId={selectedReferenceTerm?.curie}
-                    onSelectTerm={(term) => {
-                      setSelectedEntityKind(null)
-                      setSelectedEntityId(null)
-                      setSelectedModuleDetailId(null)
-                      setSelectedReferenceTerm(term)
-                      setRightPanelMode("details")
-                      setIsDetailCollapsed(false)
-                    }}
-                  />
-                }
-                standardsBrowser={
-                  <StandardsBrowser
-                    ontologyId={currentDocument.id}
-                    onOpenManage={() => setReferenceDialogOpen(true)}
-                  />
-                }
-                reasonerBrowser={
-                  <ReasonerBrowser
-                    ontologyId={currentDocument.id}
-                    latestRun={
-                      polledReasonerJob?.status === "completed" &&
-                      polledReasonerJob.result
-                        ? {
-                            status: "completed",
-                            createdAt: new Date().toISOString(),
-                            result: polledReasonerJob.result,
-                          }
-                        : latestReasonerRun || null
-                    }
-                    isLoading={isReasonerLoading}
-                    onRunReasoner={handleRunReasonerFromSidebar}
-                    onOpenFullReport={() => setReasonerReportModalOpen(true)}
-                    onSelectClass={handleSelectClass}
-                  />
-                }
-                datasetBrowser={
-                  <DatasetArchiveBrowser
-                    ontologyId={currentDocument.id}
-                    datasets={archivedDatasets}
-                    onOpenUpload={() => {
-                      setProfiledDatasetResult(null)
-                      setInspectedDatasetId(null)
-                      setProfilerModalOpen(true)
-                    }}
-                    onInspectProfile={(dataset) => {
-                      setInspectedDatasetId(dataset.id)
-                      setProfiledDatasetResult({
-                        fileName: dataset.sourceName,
-                        fileType: dataset.fileFormat,
-                        rowCount: dataset.rowCount,
-                        columnCount: dataset.columnCount,
-                        estimatedSizeBytes: 0,
-                        columns: dataset.profileSummary?.columns || [],
-                        candidateKeys:
-                          dataset.profileSummary?.candidateKeys || [],
-                        previewRows: dataset.sampleRows || [],
-                      })
-                      setProfilerModalOpen(true)
-                    }}
-                    onOpenMappingWizard={(dataset) => {
-                      setSelectedDatasetForMapping(dataset)
-                    }}
-                    onDeleteDataset={handleDeleteDataset}
-                  />
-                }
-              />
+              <>
+                <LeftBrowserPanel
+                  activeType={activeEntityType}
+                  onTypeChange={handleTypeChange}
+                  classCount={filteredClasses.length}
+                  relationCount={filteredRelations.length}
+                  referenceCount={referenceVocabularies.length}
+                  datasetCount={archivedDatasets.length}
+                  width={leftPanelWidth}
+                  classBrowser={
+                    <ClassBrowser
+                      classes={filteredClasses}
+                      relations={filteredRelations}
+                      modules={currentDocument.modules}
+                      notes={classNotes}
+                      examples={classExamples}
+                      ontologyId={currentDocument.id}
+                      languages={languages}
+                      defaultLanguage={currentDocument.default_language}
+                      activeModuleId={resolvedActiveModuleId}
+                      selectedId={resolvedSelectedEntityId}
+                      onSelect={handleSelectClass}
+                      onCreated={handleClassCreated}
+                    />
+                  }
+                  relationBrowser={
+                    <RelationBrowser
+                      relations={filteredRelations}
+                      relationAttributesByRelation={
+                        relationAttributesByRelation
+                      }
+                      classMap={classMap}
+                      notes={relationNotes}
+                      examples={relationExamples}
+                      ontologyId={currentDocument.id}
+                      allClasses={classes}
+                      modules={currentDocument.modules}
+                      languages={languages}
+                      defaultLanguage={currentDocument.default_language}
+                      currentModuleId={resolvedActiveModuleId}
+                      selectedId={resolvedSelectedEntityId}
+                      onSelect={handleSelectRelation}
+                      onCreated={handleRelationCreated}
+                    />
+                  }
+                  referenceBrowser={
+                    <ReferenceBrowser
+                      onOpenManage={() => setReferenceDialogOpen(true)}
+                      selectedTermId={selectedReferenceTerm?.curie}
+                      onSelectTerm={(term) => {
+                        setSelectedEntityKind(null)
+                        setSelectedEntityId(null)
+                        setSelectedModuleDetailId(null)
+                        setSelectedReferenceTerm(term)
+                        setRightPanelMode("details")
+                        setIsDetailCollapsed(false)
+                      }}
+                    />
+                  }
+                  standardsBrowser={
+                    <StandardsBrowser
+                      ontologyId={currentDocument.id}
+                      onOpenManage={() => setReferenceDialogOpen(true)}
+                    />
+                  }
+                  reasonerBrowser={
+                    <ReasonerBrowser
+                      ontologyId={currentDocument.id}
+                      latestRun={
+                        polledReasonerJob?.status === "completed" &&
+                        polledReasonerJob.result
+                          ? {
+                              status: "completed",
+                              createdAt: new Date().toISOString(),
+                              result: polledReasonerJob.result,
+                            }
+                          : latestReasonerRun || null
+                      }
+                      isLoading={isReasonerLoading}
+                      onRunReasoner={handleRunReasonerFromSidebar}
+                      onOpenFullReport={() => setReasonerReportModalOpen(true)}
+                      onSelectClass={handleSelectClass}
+                    />
+                  }
+                  datasetBrowser={
+                    <DatasetArchiveBrowser
+                      ontologyId={currentDocument.id}
+                      datasets={archivedDatasets}
+                      onOpenUpload={() => {
+                        setProfiledDatasetResult(null)
+                        setInspectedDatasetId(null)
+                        setProfilerModalOpen(true)
+                      }}
+                      onInspectProfile={(dataset) => {
+                        setInspectedDatasetId(dataset.id)
+                        setProfiledDatasetResult({
+                          fileName: dataset.sourceName,
+                          fileType: dataset.fileFormat,
+                          rowCount: dataset.rowCount,
+                          columnCount: dataset.columnCount,
+                          estimatedSizeBytes: 0,
+                          columns: dataset.profileSummary?.columns || [],
+                          candidateKeys:
+                            dataset.profileSummary?.candidateKeys || [],
+                          previewRows: dataset.sampleRows || [],
+                        })
+                        setProfilerModalOpen(true)
+                      }}
+                      onOpenMappingWizard={(dataset) => {
+                        setSelectedDatasetForMapping(dataset)
+                      }}
+                      onDeleteDataset={handleDeleteDataset}
+                    />
+                  }
+                />
+                <PaneResizeHandle
+                  width={leftPanelWidth}
+                  minWidth={240}
+                  maxWidth={580}
+                  defaultWidth={340}
+                  direction="left-to-right"
+                  onWidthChange={setLeftPanelWidth}
+                  ariaLabel="Resize ontology browser panel"
+                />
+              </>
             )}
 
             {isVisual && (
@@ -1040,9 +1113,23 @@ export function OntologyShell({
               />
             )}
 
+            {isVisual && !isDetailCollapsed && (
+              <PaneResizeHandle
+                width={rightPanelWidth}
+                minWidth={340}
+                maxWidth={780}
+                defaultWidth={480}
+                direction="right-to-left"
+                onWidthChange={setRightPanelWidth}
+                ariaLabel="Resize visual details and assistant panel"
+              />
+            )}
+
             <DetailPanelShell
               title={detailPanelTitle}
               isVisual={isVisual}
+              dockedRight={isVisual}
+              width={rightPanelWidth}
               isCollapsed={isVisual && isDetailCollapsed}
               onCollapse={() => setIsDetailCollapsed(true)}
               onExpand={() => setIsDetailCollapsed(false)}

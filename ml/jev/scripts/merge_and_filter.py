@@ -67,6 +67,7 @@ def merge_and_split(
     source_specs: list[tuple[Path, str, int]] = [
         (data_dir / "seed_gold.jsonl", "carbon_high_gold", gold_weight),
         (data_dir / "sandbox_feedback.jsonl", "sandbox_feedback", feedback_weight),
+        (data_dir / "cq_standards_train.jsonl", "cq_and_standards", 1),
         (data_dir / "synthetic_hydrogen.jsonl", "hydrogen_synthetic", 1),
     ]
     batches_dir = data_dir / "synthetic_batches"

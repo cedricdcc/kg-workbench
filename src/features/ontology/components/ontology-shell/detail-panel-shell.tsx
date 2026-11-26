@@ -12,6 +12,8 @@ export type DetailPanelMode = "details" | "assistant"
 interface DetailPanelShellProps {
   title: string
   isVisual: boolean
+  dockedRight?: boolean
+  width?: number
   isCollapsed: boolean
   onCollapse: () => void
   onExpand: () => void
@@ -24,6 +26,8 @@ interface DetailPanelShellProps {
 export function DetailPanelShell({
   title,
   isVisual,
+  dockedRight = false,
+  width,
   isCollapsed,
   onCollapse,
   onExpand,
@@ -107,11 +111,16 @@ export function DetailPanelShell({
     </div>
   )
 
+  const isRightDocked = isVisual || dockedRight
+
   return (
     <CollapsibleSidePanel
       side="right"
       title={headerTitle}
-      widthClassName={isVisual ? "w-[32rem]" : "flex-1"}
+      style={isRightDocked && width ? { width } : undefined}
+      widthClassName={
+        isRightDocked ? (width ? "" : "w-[32rem]") : "min-w-0 flex-1"
+      }
       isCollapsed={isCollapsed}
       isCollapsible={isVisual}
       showHeader

@@ -19,6 +19,23 @@ export interface OntologyContextSnapshot {
     domainClassId: string
     rangeClassId: string
   }>
+  cqs?: Array<{
+    id: string
+    question: string
+    hops: Array<{
+      subject: string | null
+      predicate: string | null
+      object: string | null
+    }>
+  }>
+  standardTerms?: Array<{
+    curie: string
+    label: string
+    type: "class" | "slot"
+    description: string
+    standardPrefix: string
+    source: "builtin_ohi" | "installed_ohi" | "user_standard"
+  }>
 }
 
 export interface SerializedJevQuery {

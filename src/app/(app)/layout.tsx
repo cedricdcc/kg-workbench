@@ -10,7 +10,7 @@ export default function AppLayout({
     <SidebarProvider defaultOpen={false}>
       <AppSidebar />
       <SidebarInset>
-        <main className="flex-1">{children}</main>
+        <main className="min-w-0 flex-1">{children}</main>
       </SidebarInset>
     </SidebarProvider>
   )

@@ -65,6 +65,8 @@ The sandbox compares the model's `ui_action`, `noul_valid`, and `confidence` aga
 | `edit_domain_range`   | `a2ui_edit_domain_range`   | Displays conflicting `slot`, `proposedDomain -> proposedRange`, and validity score.                                                                          |
 | `resolve_duplicate`   | `a2ui_resolve_duplicate`   | Displays duplication risk score alongside existing concepts and resolution choices (`Reuse Existing Class`, `Add as Subclass (is_a)`, `Keep Both Distinct`). |
 | `clarify_entity_kind` | `a2ui_clarify_entity_kind` | Selectable `class` / `attribute` / `relation` chips with recommended choice pre-selected.                                                                    |
+| `review_cq_hops`      | `a2ui_review_cq_hops`      | Displays multi-hop CQ graph pattern chain with actions (`Keep Proposed Hops`, `Auto-Chain Disconnected Hops`, `Drop Incomplete Hops`).                       |
+| `align_standard`      | `a2ui_align_standard`      | Lists candidate `ohi.dev` & user-added standard CURIEs (`<curie>`, `subClassOf:<curie>`, `NONE`).                                                            |
 
 ---
 
@@ -261,19 +263,97 @@ Each batch contains **150 validated rows** (30 per task across Part A core cases
 
 </details>
 
+<details>
+<summary>6. validate_cq_hop_pattern — Disconnected Multi-Hop Procurement Chain</summary>
+
+```json
+{
+  "task": "validate_cq_hop_pattern",
+  "state": {
+    "ontology": "Gold_Procurement",
+    "question": "Which vendors issued invoices settled under approved cost centers?",
+    "hops": [
+      {
+        "subject": "Vendor",
+        "predicate": "issuesInvoice",
+        "object": "Invoice"
+      },
+      { "subject": "Payment", "predicate": "chargedTo", "object": "CostCenter" }
+    ],
+    "existing_classes": ["Vendor", "Invoice", "Payment", "CostCenter"],
+    "existing_relations": ["issuesInvoice", "settledBy", "chargedTo"]
+  },
+  "target_output": {
+    "rationale": "Hop 1 targets Invoice while Hop 2 starts at Payment, missing the Invoice -[settledBy]-> Payment bridge.",
+    "decision_type": "noul",
+    "choice": null,
+    "noul_valid": false,
+    "score": 0.16,
+    "confidence": 0.93,
+    "ui_action": "review_cq_hops"
+  }
+}
+```
+
+</details>
+
+<details>
+<summary>7. align_standard_term — Built-in OHI + User-Added Custom Standards</summary>
+
+```json
+{
+  "task": "align_standard_term",
+  "state": {
+    "ontology": "Procurement_ERP",
+    "candidate_concept": "PurchaseOrder",
+    "description": "Buyer order document authorizing supplier fulfillment and billing.",
+    "candidate_standards": [
+      {
+        "curie": "erp:PurchaseOrder",
+        "label": "PurchaseOrder",
+        "source": "user_standard"
+      },
+      { "curie": "schema:Invoice", "label": "Invoice", "source": "ohi" }
+    ]
+  },
+  "target_output": {
+    "rationale": "Evaluated 'PurchaseOrder' against candidate OHI and user standard CURIEs -> erp:PurchaseOrder.",
+    "decision_type": "choice",
+    "choice": "erp:PurchaseOrder",
+    "noul_valid": null,
+    "score": null,
+    "confidence": 0.94,
+    "ui_action": "auto_stage"
+  }
+}
+```
+
+</details>
+
 ---
 
 ## 4. Live Held-Out Benchmark (`jev-ontology-q4_k_m.gguf`)
 
-Measured by [evaluate.py](file:///c:/Users/cedri/Documents/github/kg-workbench/ml/jev/eval/evaluate.py) on the 180 unseen `eval_holdout.jsonl` examples (logged in [eval_report.md](file:///c:/Users/cedri/Documents/github/kg-workbench/ml/jev/artifacts/eval_report.md)):
+Measured by [evaluate.py](file:///c:/Users/cedri/Documents/github/kg-workbench/ml/jev/eval/evaluate.py) on the **252 unseen `eval_holdout.jsonl` examples** (`36` per task across all **7** tasks, logged in [eval_report.md](file:///c:/Users/cedri/Documents/github/kg-workbench/ml/jev/artifacts/eval_report.md)):
 
-| Metric                            | Value                       | Notes                                                     |
-| --------------------------------- | --------------------------- | --------------------------------------------------------- |
-| JSON & Schema Valid Rate          | **100.0%**                  | Enforced via `json_schema` grammar + consistency rules    |
-| Overall Decision Accuracy         | **94.4%**                   | `170 / 180` exact matches                                 |
-| A2UI Routing Accuracy             | **96.7%**                   | `174 / 180`                                               |
-| Unsafe `auto_stage` Rate          | **1.1%**                    | Only `2 / 180` unsafe escalations                         |
-| Logprob Calibration (ECE / Brier) | **0.0569 / 0.0564**         | >2x better calibrated than verbalized (`0.1397 / 0.0934`) |
-| CPU Latency (p50 / p95)           | **1,465.9 ms / 1,696.0 ms** | 8 threads, `-c 2048`                                      |
+| Metric                            | Value                       | Notes                                                  |
+| --------------------------------- | --------------------------- | ------------------------------------------------------ |
+| JSON Valid Rate                   | **100.0%**                  | Enforced via `json_schema` grammar                     |
+| Schema Valid Rate                 | **94.05%**                  | Cross-field rules across all 7 tasks                   |
+| Overall Decision Accuracy         | **89.7%**                   | `226 / 252` exact matches                              |
+| A2UI Routing Accuracy             | **93.3%**                   | `235 / 252`                                            |
+| Unsafe `auto_stage` Rate          | **0.0%**                    | Zero unsafe auto-stage escalations across all 252 rows |
+| Logprob Calibration (ECE / Brier) | **0.1015 / 0.1012**         | Beats verbalized (`0.1032 / 0.1058`)                   |
+| CPU Latency (p50 / p95)           | **1,592.9 ms / 2,528.2 ms** | Docker `llama.cpp` server, 4 threads, `-c 2048`        |
 
-**Per-task accuracy:** `classify_entity_kind` **100.0%**, `select_parent_class` **100.0%**, `detect_duplicate_concept` **100.0%**, `select_a2ui_widget` **100.0%**, `validate_domain_range` **72.2%**. Adding more `validate_domain_range` edge cases (via `sandbox_feedback.jsonl` or `seed_gold.jsonl`) is the highest-leverage improvement for the next training round.
+**Per-task accuracy (36 unseen examples each):**
+
+- `classify_entity_kind`: **100.0%**
+- `select_parent_class`: **100.0%**
+- `select_a2ui_widget`: **100.0%**
+- `validate_cq_hop_pattern`: **100.0%**
+- `align_standard_term`: **83.3%** (`91.7%` schema valid)
+- `validate_domain_range`: **77.8%** (`100.0%` schema valid)
+- `detect_duplicate_concept`: **66.7%**
+
+Adding targeted edge cases for `detect_duplicate_concept` and `align_standard_term` via `sandbox_feedback.jsonl` or `/api/ontology/decision-feedback/export` is the highest-leverage improvement for the next training round.
