@@ -57,9 +57,20 @@ import {
 } from "../reference-browser/reference-term-detail"
 import { ReasonerBrowser } from "../reasoner-browser/reasoner-browser"
 import { ReasonerReportModal } from "../reasoner-modal/reasoner-report-modal"
+import { DatasetArchiveBrowser } from "@/features/tabular/components/dataset-archive-browser/dataset-archive-browser"
+import { TabularProfilerModal } from "@/features/tabular/components/tabular-profiler-modal/tabular-profiler-modal"
+import { DatasetMappingModal } from "@/features/tabular/components/dataset-mapping-wizard/dataset-mapping-modal"
+import { getDatasetSourcesQuery } from "@/features/tabular/server/queries/get-dataset-sources"
+import { deleteDatasetSourceAction } from "@/features/tabular/server/actions/delete-dataset-source"
+import { archiveDatasetSourceAction } from "@/features/tabular/server/actions/archive-dataset-source"
 import { getLatestReasonerRunQuery } from "@/features/ontology/server/queries/get-latest-reasoner-run"
 import { requestOntologyReasoningAction } from "@/features/ontology/server/actions/run-ontology-reasoning"
 import { useReasonerJob } from "@/features/ontology/hooks/use-reasoner-job"
+import { requestTabularProfilingAction } from "@/features/tabular/server/actions/profile-tabular-dataset"
+import type {
+  TabularProfileResult,
+  ArchivedDatasetSource,
+} from "@/features/tabular/types"
 import { ReferenceVocabulariesDialog } from "../reference-vocabularies-dialog/reference-vocabularies-dialog"
 import { CompilerStudioDialog } from "../compiler-studio-dialog/compiler-studio-dialog"
 import {
@@ -283,12 +294,27 @@ export function OntologyShell({
     enabled: Boolean(currentDocument.id),
   })
 
-  // Reasoner State
+  // Reasoner and Dataset Archive State
   const queryClient = useQueryClient()
   const [reasonerActiveJobId, setReasonerActiveJobId] = useState<string | null>(
     null
   )
   const [reasonerReportModalOpen, setReasonerReportModalOpen] = useState(false)
+  const [selectedDatasetForMapping, setSelectedDatasetForMapping] =
+    useState<ArchivedDatasetSource | null>(null)
+  const [profilerModalOpen, setProfilerModalOpen] = useState(false)
+  const [profiledDatasetResult, setProfiledDatasetResult] =
+    useState<TabularProfileResult | null>(null)
+  const [inspectedDatasetId, setInspectedDatasetId] = useState<string | null>(
+    null
+  )
+  const [isProfilingDataset, setIsProfilingDataset] = useState(false)
+
+  const { data: archivedDatasets = [] } = useQuery({
+    queryKey: ["dataset-sources", currentDocument.id],
+    queryFn: () => getDatasetSourcesQuery(currentDocument.id),
+    enabled: Boolean(currentDocument.id),
+  })
 
   const { data: latestReasonerRun } = useQuery({
     queryKey: ["latest-reasoner-run", currentDocument.id],
@@ -340,6 +366,82 @@ export function OntologyShell({
       }
     } catch {
       toast.error("Failed to trigger reasoner")
+    }
+  }
+
+  async function handleDeleteDataset(id: string) {
+    const res = await deleteDatasetSourceAction(id)
+    if (res.success) {
+      queryClient.invalidateQueries({
+        queryKey: ["dataset-sources", currentDocument.id],
+      })
+      toast.success("Dataset removed from archive")
+    } else {
+      toast.error("Failed to delete dataset")
+    }
+  }
+
+  async function handleSaveProfileToArchive(
+    res: TabularProfileResult,
+    connectionConfig?: Record<string, unknown> | null,
+    fileFormat?: string
+  ) {
+    try {
+      await archiveDatasetSourceAction({
+        ontologyId: currentDocument.id,
+        sourceName: res.fileName,
+        fileFormat: fileFormat || res.fileType,
+        rowCount: res.rowCount,
+        columnCount: res.columnCount,
+        profileSummary: {
+          rowCount: res.rowCount,
+          columnCount: res.columnCount,
+          candidateKeys: res.candidateKeys,
+          columns: res.columns,
+        },
+        sampleRows: res.previewRows,
+        connectionConfig: connectionConfig || null,
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["dataset-sources", currentDocument.id],
+      })
+      toast.success(`Archived "${res.fileName}"`)
+    } catch {
+      toast.error("Failed to archive dataset")
+    }
+  }
+
+  async function handleSidebarFileUpload(
+    eOrFile: React.ChangeEvent<HTMLInputElement> | File
+  ) {
+    const file = eOrFile instanceof File ? eOrFile : eOrFile.target.files?.[0]
+    if (!file) return
+    if (!(eOrFile instanceof File)) {
+      eOrFile.target.value = ""
+    }
+
+    setIsProfilingDataset(true)
+    const loadingToast = toast.loading(`Profiling ${file.name}...`)
+    try {
+      const formData = new FormData()
+      formData.append("file", file)
+      formData.append("ontologyId", currentDocument.id)
+
+      const resp = await requestTabularProfilingAction(formData)
+      toast.dismiss(loadingToast)
+
+      if (resp.status === "completed") {
+        setInspectedDatasetId(null)
+        setProfiledDatasetResult(resp.result)
+        setProfilerModalOpen(true)
+      } else {
+        toast.error("Profiling failed or worker is offline")
+      }
+    } catch {
+      toast.dismiss(loadingToast)
+      toast.error("Failed to profile file")
+    } finally {
+      setIsProfilingDataset(false)
     }
   }
 
@@ -829,7 +931,7 @@ export function OntologyShell({
                   classCount={filteredClasses.length}
                   relationCount={filteredRelations.length}
                   referenceCount={referenceVocabularies.length}
-                  datasetCount={0}
+                  datasetCount={archivedDatasets.length}
                   width={leftPanelWidth}
                   classBrowser={
                     <ClassBrowser
@@ -904,6 +1006,36 @@ export function OntologyShell({
                       onRunReasoner={handleRunReasonerFromSidebar}
                       onOpenFullReport={() => setReasonerReportModalOpen(true)}
                       onSelectClass={handleSelectClass}
+                    />
+                  }
+                  datasetBrowser={
+                    <DatasetArchiveBrowser
+                      ontologyId={currentDocument.id}
+                      datasets={archivedDatasets}
+                      onOpenUpload={() => {
+                        setProfiledDatasetResult(null)
+                        setInspectedDatasetId(null)
+                        setProfilerModalOpen(true)
+                      }}
+                      onInspectProfile={(dataset) => {
+                        setInspectedDatasetId(dataset.id)
+                        setProfiledDatasetResult({
+                          fileName: dataset.sourceName,
+                          fileType: dataset.fileFormat,
+                          rowCount: dataset.rowCount,
+                          columnCount: dataset.columnCount,
+                          estimatedSizeBytes: 0,
+                          columns: dataset.profileSummary?.columns || [],
+                          candidateKeys:
+                            dataset.profileSummary?.candidateKeys || [],
+                          previewRows: dataset.sampleRows || [],
+                        })
+                        setProfilerModalOpen(true)
+                      }}
+                      onOpenMappingWizard={(dataset) => {
+                        setSelectedDatasetForMapping(dataset)
+                      }}
+                      onDeleteDataset={handleDeleteDataset}
                     />
                   }
                 />
@@ -1039,6 +1171,94 @@ export function OntologyShell({
             : latestReasonerRun?.result || null
         }
       />
+
+      <TabularProfilerModal
+        open={profilerModalOpen}
+        onOpenChange={(open) => {
+          setProfilerModalOpen(open)
+          if (!open) {
+            setProfiledDatasetResult(null)
+            setInspectedDatasetId(null)
+          }
+        }}
+        datasetId={inspectedDatasetId ?? undefined}
+        result={profiledDatasetResult}
+        ontologyId={currentDocument.id}
+        isLoading={isProfilingDataset}
+        onFileUpload={handleSidebarFileUpload}
+        onSaveToArchive={handleSaveProfileToArchive}
+        onMapToKg={(res, connConfig, format, mappedDatasetId) => {
+          const effectiveDatasetId = mappedDatasetId || inspectedDatasetId || ""
+          const matchedArchive = effectiveDatasetId
+            ? archivedDatasets.find((d) => d.id === effectiveDatasetId)
+            : null
+          setSelectedDatasetForMapping({
+            id: effectiveDatasetId,
+            ontologyId: currentDocument.id,
+            groupKey: matchedArchive?.groupKey || "shared",
+            sourceName: res.fileName,
+            fileFormat:
+              (format as "csv" | "parquet" | "excel" | "postgres" | "mysql") ||
+              (res.fileType.toLowerCase() as
+                "csv" | "parquet" | "excel" | "postgres" | "mysql") ||
+              "csv",
+            rowCount: res.rowCount,
+            columnCount: res.columnCount,
+            profileSummary: {
+              rowCount: res.rowCount,
+              columnCount: res.columnCount,
+              candidateKeys: res.candidateKeys,
+              columns: res.columns,
+            },
+            sampleRows: res.previewRows,
+            mappingSpec: matchedArchive?.mappingSpec ?? null,
+            connectionConfig:
+              connConfig ?? matchedArchive?.connectionConfig ?? null,
+            createdAt: matchedArchive?.createdAt || new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          })
+          setProfilerModalOpen(false)
+          setInspectedDatasetId(null)
+          setProfiledDatasetResult(null)
+        }}
+      />
+
+      {selectedDatasetForMapping && (
+        <DatasetMappingModal
+          key={`${selectedDatasetForMapping.id || "ephemeral"}:${selectedDatasetForMapping.sourceName}`}
+          open={Boolean(selectedDatasetForMapping)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedDatasetForMapping(null)
+          }}
+          ontologyId={currentDocument.id}
+          dataset={selectedDatasetForMapping}
+          existingClasses={classes.map((c) => ({
+            id: c.id,
+            name: c.name,
+            description: c.description,
+            attributes: c.attributes.map((a) => ({
+              name: a.name,
+              dataType: a.data_type,
+            })),
+          }))}
+          existingRelations={relations.map((r) => {
+            const dom = classes.find((c) => c.id === r.domain_class_id)
+            const ran = classes.find((c) => c.id === r.range_class_id)
+            return {
+              id: r.id,
+              name: r.name,
+              domainClassName: dom?.name,
+              rangeClassName: ran?.name,
+            }
+          })}
+          onMappingCommitted={() => {
+            queryClient.invalidateQueries({
+              queryKey: ["dataset-sources", currentDocument.id],
+            })
+            router.refresh()
+          }}
+        />
+      )}
     </div>
   )
 }

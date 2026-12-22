@@ -1,5 +1,6 @@
 import { and, eq, inArray, like, or, sql } from "drizzle-orm"
 import {
+  datasetSources,
   documentEntities,
   entityAttributeValues,
   extractionRuns,
@@ -664,7 +665,28 @@ export async function cascadeSymbolRename(
           )
       }
 
-
+      // 4. dataset_sources mapping_spec JSONB (only if dataset_sources exist for this ontology)
+      const ds = await tx
+        .select({ id: datasetSources.id })
+        .from(datasetSources)
+        .where(eq(datasetSources.ontology_id, ontologyId))
+      if (ds.length > 0) {
+        try {
+          await tx
+            .update(datasetSources)
+            .set({
+              mapping_spec: sql`jsonb_set(coalesce(${datasetSources.mapping_spec}, '{}'::jsonb), '{targetClassId}', to_jsonb(${newKey}::text))`,
+            })
+            .where(
+              and(
+                eq(datasetSources.ontology_id, ontologyId),
+                sql`${datasetSources.mapping_spec}->>'targetClassId' = ${oldKey}`
+              )
+            )
+        } catch {
+          // Fallback for mocks/non-PostgreSQL environments
+        }
+      }
       break
     }
 

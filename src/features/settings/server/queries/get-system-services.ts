@@ -41,6 +41,18 @@ const DEFAULT_SUPPORTED_SERVICES: SupportedServiceDefinition[] = [
       "Rust/Python semantic engine calculating blast radius, entailment, and SHACL constraint validation.",
     defaultCapabilities: ["blast_radius", "shacl_validation", "owl_reasoning"],
   },
+  {
+    id: "tabular",
+    displayName: "DuckDB Tabular Connector",
+    profile: "tabular",
+    description:
+      "In-process analytical database engine ingesting CSV, Parquet, and external SQL tables into RDF.",
+    defaultCapabilities: [
+      "duckdb_ingestion",
+      "csv_parquet",
+      "schema_induction",
+    ],
+  },
 ]
 
 export async function getSystemServices(): Promise<SystemServiceDisplay[]> {
