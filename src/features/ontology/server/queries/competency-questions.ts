@@ -9,44 +9,74 @@ import { getDb } from "@/server/database"
 import {
   ontologyCompetencyQuestionModules,
   ontologyCompetencyQuestions,
-  ontologyModules,
+  ontologyCqTriples,
 } from "@/server/db/schema"
+import { getOntologyModules } from "./modules"
+import type { OntologyCqTriple } from "@/domain/ontology"
 import type { OntologyCQWithModules } from "./types"
-async function withModules(
+
+async function withModulesAndTriples(
   cqs: (typeof ontologyCompetencyQuestions.$inferSelect)[]
 ): Promise<OntologyCQWithModules[]> {
   if (!cqs.length) return []
   const db = getDb()
-  const links = await db
-    .select({
-      cq_id: ontologyCompetencyQuestionModules.cq_id,
-      module: { id: ontologyModules.id, name: ontologyModules.name },
-    })
-    .from(ontologyCompetencyQuestionModules)
-    .innerJoin(
-      ontologyModules,
-      eq(ontologyCompetencyQuestionModules.module_id, ontologyModules.id)
-    )
-    .where(
-      inArray(
-        ontologyCompetencyQuestionModules.cq_id,
-        cqs.map((cq) => cq.id)
-      )
-    )
+  const cqIds = cqs.map((cq) => cq.id)
+
+  const ontologyId = cqs[0]?.ontology_id
+  const modules = ontologyId ? await getOntologyModules(ontologyId) : []
+  const moduleMap = new Map(modules.map((m) => [m.id, m]))
+
+  const [linkRows, triples] = await Promise.all([
+    db
+      .select({
+        cq_id: ontologyCompetencyQuestionModules.cq_id,
+        module_id: ontologyCompetencyQuestionModules.module_id,
+      })
+      .from(ontologyCompetencyQuestionModules)
+      .where(inArray(ontologyCompetencyQuestionModules.cq_id, cqIds)),
+    db
+      .select()
+      .from(ontologyCqTriples)
+      .where(inArray(ontologyCqTriples.cq_id, cqIds))
+      .orderBy(asc(ontologyCqTriples.sort_order)),
+  ])
+
+  const links = linkRows.map((r) => ({
+    cq_id: r.cq_id,
+    module: moduleMap.get(r.module_id) ?? {
+      id: r.module_id,
+      ontology_id: ontologyId ?? "",
+      name: r.module_id,
+      description: "",
+    },
+  }))
+
   const modulesByCq = new Map<string, Pick<OntologyModule, "id" | "name">[]>()
   for (const link of links) {
     const values = modulesByCq.get(link.cq_id) ?? []
     values.push(link.module)
     modulesByCq.set(link.cq_id, values)
   }
-  return cqs.map((cq) => ({ ...cq, modules: modulesByCq.get(cq.id) ?? [] }))
+
+  const triplesByCq = new Map<string, OntologyCqTriple[]>()
+  for (const t of triples) {
+    const values = triplesByCq.get(t.cq_id) ?? []
+    values.push(t)
+    triplesByCq.set(t.cq_id, values)
+  }
+
+  return cqs.map((cq) => ({
+    ...cq,
+    modules: modulesByCq.get(cq.id) ?? [],
+    triples: triplesByCq.get(cq.id) ?? [],
+  }))
 }
 export async function getOntologyCQs(
   ontologyId: string
 ): Promise<OntologyCQWithModules[]> {
   const db = getDb()
   await assertOntologyDocumentAccess(ontologyId, db)
-  return withModules(
+  return withModulesAndTriples(
     await db
       .select()
       .from(ontologyCompetencyQuestions)
@@ -70,5 +100,5 @@ export async function getOntologyCQsByModule(
       )
     )
     .where(eq(ontologyCompetencyQuestionModules.module_id, moduleId))
-  return withModules(links.map((link) => link.cq))
+  return withModulesAndTriples(links.map((link) => link.cq))
 }

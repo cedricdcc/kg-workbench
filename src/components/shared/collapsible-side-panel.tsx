@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 
 import {
   PanelLeftClose,
@@ -25,6 +25,7 @@ interface CollapsibleSidePanelProps {
   onCollapse: () => void
   className?: string
   headerClassName?: string
+  style?: CSSProperties
   children: ReactNode
 }
 
@@ -41,6 +42,7 @@ export function CollapsibleSidePanel({
   onCollapse,
   className,
   headerClassName,
+  style,
   children,
 }: CollapsibleSidePanelProps) {
   const isLeft = side === "left"
@@ -69,8 +71,9 @@ export function CollapsibleSidePanel({
 
   return (
     <div
+      style={style}
       className={cn(
-        "flex shrink-0 flex-col overflow-hidden",
+        "flex min-h-0 shrink-0 flex-col overflow-hidden",
         isLeft ? "border-r" : "border-l",
         widthClassName,
         className

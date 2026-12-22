@@ -1,5 +1,6 @@
 import "server-only"
 
+import { AsyncLocalStorage } from "node:async_hooks"
 import { and, eq, inArray } from "drizzle-orm"
 import { cookies } from "next/headers"
 
@@ -20,19 +21,8 @@ import {
   extractionRuns,
   factRelationAttributeValues,
   facts,
-  ontologyAttributes,
-  ontologyClassPositions,
-  ontologyClasses,
   ontologyCompetencyQuestions,
   ontologyDocuments,
-  ontologyExamples,
-  ontologyLanguages,
-  ontologyLocalizedTexts,
-  ontologyModuleLayout,
-  ontologyModules,
-  ontologyNotes,
-  ontologyRelationAttributes,
-  ontologyRelations,
 } from "@/server/db/schema"
 
 type ServerDb = ReturnType<typeof getDb>
@@ -63,16 +53,39 @@ type DocumentScopedRecord =
   | "facts"
   | "fact_relation_attribute_values"
 
+const groupKeyStorage = new AsyncLocalStorage<string>()
+
+export function runWithGroupKey<T>(
+  groupKey: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  return groupKeyStorage.run(groupKey, fn)
+}
+
 function throwAccessDenied(message: string): never {
   throw new Error(message)
 }
 
 export async function getCurrentGroupOrThrow(): Promise<AppAccessGroup> {
-  const cookieStore = await cookies()
-  const group = await getCurrentAppAccessGroup(
-    cookieStore.get(getAppAccessCookie().name)?.value,
-    cookieStore.get(getAppAccessGroupCookie().name)?.value
-  )
+  const alsGroupKey = groupKeyStorage.getStore()
+  if (alsGroupKey) {
+    return {
+      key: alsGroupKey,
+      name: alsGroupKey,
+      password: "",
+    }
+  }
+
+  let cookieVal: string | undefined
+  let groupVal: string | undefined
+  try {
+    const cookieStore = await cookies()
+    cookieVal = cookieStore.get(getAppAccessCookie().name)?.value
+    groupVal = cookieStore.get(getAppAccessGroupCookie().name)?.value
+  } catch {
+    // cookies() is unavailable outside Next.js request scope (e.g. unit tests or scripts)
+  }
+  const group = await getCurrentAppAccessGroup(cookieVal, groupVal)
 
   if (!group) throwAccessDenied("No valid app access group is active.")
   return group
@@ -122,25 +135,42 @@ export async function assertDocumentAccess(
   return documentId
 }
 
-async function selectOntologyId(
-  db: ServerDb,
-  table:
-    | typeof ontologyModules
-    | typeof ontologyClasses
-    | typeof ontologyRelations
-    | typeof ontologyCompetencyQuestions
-    | typeof ontologyLanguages
-    | typeof ontologyNotes
-    | typeof ontologyLocalizedTexts
-    | typeof ontologyExamples,
-  id: string
-): Promise<string | null> {
-  const [row] = await db
-    .select({ ontology_id: table.ontology_id })
-    .from(table)
-    .where(eq(table.id, id))
-    .limit(1)
-  return row?.ontology_id ?? null
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isUuid(value: string): boolean {
+  return UUID_REGEX.test(value.trim())
+}
+
+function doesOntologyDocMatchSymbol(
+  row: { linkml_yaml: string | null; ui_layout: unknown },
+  symbolId: string
+): boolean {
+  if (row.linkml_yaml) {
+    if (row.linkml_yaml.includes(symbolId)) {
+      return true
+    }
+    const dotIndex = symbolId.indexOf(".")
+    if (dotIndex > 0) {
+      const parentKey = symbolId.slice(0, dotIndex)
+      const memberKey = symbolId.slice(dotIndex + 1)
+      if (
+        parentKey &&
+        memberKey &&
+        row.linkml_yaml.includes(parentKey) &&
+        row.linkml_yaml.includes(memberKey)
+      ) {
+        return true
+      }
+    }
+  }
+  if (row.ui_layout) {
+    const layoutStr = JSON.stringify(row.ui_layout)
+    if (layoutStr.includes(symbolId)) {
+      return true
+    }
+  }
+  return false
 }
 
 async function resolveOntologyIdForRecord(
@@ -148,66 +178,55 @@ async function resolveOntologyIdForRecord(
   id: string,
   db: ServerDb
 ): Promise<string | null> {
-  switch (recordType) {
-    case "ontology_documents":
-      return id
-    case "ontology_modules":
-      return selectOntologyId(db, ontologyModules, id)
-    case "ontology_classes":
-      return selectOntologyId(db, ontologyClasses, id)
-    case "ontology_relations":
-      return selectOntologyId(db, ontologyRelations, id)
-    case "ontology_competency_questions":
-      return selectOntologyId(db, ontologyCompetencyQuestions, id)
-    case "ontology_languages":
-      return selectOntologyId(db, ontologyLanguages, id)
-    case "ontology_notes":
-      return selectOntologyId(db, ontologyNotes, id)
-    case "ontology_localized_texts":
-      return selectOntologyId(db, ontologyLocalizedTexts, id)
-    case "ontology_examples":
-      return selectOntologyId(db, ontologyExamples, id)
-    case "ontology_attributes": {
-      const [row] = await db
-        .select({ ontology_id: ontologyClasses.ontology_id })
-        .from(ontologyAttributes)
-        .innerJoin(
-          ontologyClasses,
-          eq(ontologyAttributes.class_id, ontologyClasses.id)
-        )
-        .where(eq(ontologyAttributes.id, id))
-        .limit(1)
-      return row?.ontology_id ?? null
+  if (recordType === "ontology_documents") {
+    return isUuid(id) ? id : null
+  }
+  if (recordType === "ontology_competency_questions") {
+    if (!isUuid(id)) {
+      return null
     }
-    case "ontology_relation_attributes": {
-      const [row] = await db
-        .select({ ontology_id: ontologyRelations.ontology_id })
-        .from(ontologyRelationAttributes)
-        .innerJoin(
-          ontologyRelations,
-          eq(ontologyRelationAttributes.relation_id, ontologyRelations.id)
-        )
-        .where(eq(ontologyRelationAttributes.id, id))
-        .limit(1)
-      return row?.ontology_id ?? null
-    }
-    case "ontology_module_layout": {
-      const [row] = await db
-        .select({ ontology_id: ontologyModuleLayout.ontology_id })
-        .from(ontologyModuleLayout)
-        .where(eq(ontologyModuleLayout.module_id, id))
-        .limit(1)
-      return row?.ontology_id ?? null
-    }
-    case "ontology_class_positions": {
-      const [row] = await db
-        .select({ ontology_id: ontologyClassPositions.ontology_id })
-        .from(ontologyClassPositions)
-        .where(eq(ontologyClassPositions.class_id, id))
-        .limit(1)
-      return row?.ontology_id ?? null
+    const [row] = await db
+      .select({ ontology_id: ontologyCompetencyQuestions.ontology_id })
+      .from(ontologyCompetencyQuestions)
+      .where(eq(ontologyCompetencyQuestions.id, id))
+      .limit(1)
+    return row?.ontology_id ?? null
+  }
+
+  // Only query PostgreSQL uuid columns when id is a valid UUID; LinkML symbols are strings like "Observatory" or "Observatory.age".
+  if (isUuid(id)) {
+    const [directDoc] = await db
+      .select({ id: ontologyDocuments.id })
+      .from(ontologyDocuments)
+      .where(eq(ontologyDocuments.id, id))
+      .limit(1)
+    if (directDoc) {
+      return directDoc.id
     }
   }
+
+  // Otherwise, search ontology documents in the current group where linkml_yaml or ui_layout contains the symbol key.
+  const groupKey = await getCurrentGroupKeyOrThrow()
+  const docs = (await db
+    .select({
+      id: ontologyDocuments.id,
+      linkml_yaml: ontologyDocuments.linkml_yaml,
+      ui_layout: ontologyDocuments.ui_layout,
+    })
+    .from(ontologyDocuments)
+    .where(eq(ontologyDocuments.group_key, groupKey))) as Array<{
+    id: string
+    linkml_yaml: string | null
+    ui_layout: unknown
+  }>
+
+  for (const row of docs) {
+    if (doesOntologyDocMatchSymbol(row, id)) {
+      return row.id
+    }
+  }
+
+  return null
 }
 
 async function selectDocumentId(
@@ -285,16 +304,29 @@ async function resolveDocumentIdForRecord(
 export async function assertOntologyRecordAccess(
   recordType: OntologyScopedRecord,
   id: string,
-  db: ServerDb = getDb()
+  db: ServerDb = getDb(),
+  ontologyId?: string
 ): Promise<string> {
-  const ontologyId = await resolveOntologyIdForRecord(recordType, id, db)
-  if (!ontologyId) {
+  const targetOntologyId =
+    ontologyId ?? (await resolveOntologyIdForRecord(recordType, id, db))
+  if (!targetOntologyId) {
+    if (isUuid(id)) {
+      const [doc] = await db
+        .select({ id: ontologyDocuments.id })
+        .from(ontologyDocuments)
+        .where(eq(ontologyDocuments.id, id))
+        .limit(1)
+      if (doc) {
+        await assertOntologyDocumentAccess(doc.id, db)
+        return doc.id
+      }
+    }
     throwAccessDenied(
       "Ontology record is not accessible for the current group."
     )
   }
-  await assertOntologyDocumentAccess(ontologyId, db)
-  return ontologyId
+  await assertOntologyDocumentAccess(targetOntologyId, db)
+  return targetOntologyId
 }
 
 export async function assertDocumentRecordAccess(

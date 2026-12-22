@@ -33,6 +33,14 @@ const DEFAULT_SUPPORTED_SERVICES: SupportedServiceDefinition[] = [
       "FastAPI service for LLM-based triple and entity extraction from unstructured text.",
     defaultCapabilities: ["text_extraction", "chunking", "llm_graphrag"],
   },
+  {
+    id: "reasoner",
+    displayName: "Oxigraph SHACL Reasoner",
+    profile: "reasoner",
+    description:
+      "Rust/Python semantic engine calculating blast radius, entailment, and SHACL constraint validation.",
+    defaultCapabilities: ["blast_radius", "shacl_validation", "owl_reasoning"],
+  },
 ]
 
 export async function getSystemServices(): Promise<SystemServiceDisplay[]> {

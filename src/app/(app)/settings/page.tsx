@@ -1,15 +1,26 @@
 import type { Metadata } from "next"
 
 import { SettingsShell } from "@/features/settings/components/settings-shell/settings-shell"
-import { getSystemServices } from "@/features/settings/server"
+import {
+  getSystemServices,
+  getUserApiKeysStatus,
+} from "@/features/settings/server"
 
 export const metadata: Metadata = {
   title: "Settings - KG Workbench",
-  description: "Monitor background workers and workspace services.",
+  description: "Configure workspace settings and API credentials.",
 }
 
 export default async function SettingsPage() {
-  const initialServices = await getSystemServices()
+  const [initialStatuses, initialServices] = await Promise.all([
+    getUserApiKeysStatus(),
+    getSystemServices(),
+  ])
 
-  return <SettingsShell initialServices={initialServices} />
+  return (
+    <SettingsShell
+      initialStatuses={initialStatuses}
+      initialServices={initialServices}
+    />
+  )
 }

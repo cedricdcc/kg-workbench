@@ -36,6 +36,12 @@ interface AttributeTableProps {
   ontologyId: string
   classId: string
   attributes: OntologyAttribute[]
+  inheritedAttributes?: Array<
+    OntologyAttribute & {
+      inheritedFromClassName: string
+      inheritedFromClassId: string
+    }
+  >
   languages: OntologyLanguage[]
   defaultLanguage?: string | null
   localizedTexts: OntologyLocalizedText[]
@@ -47,6 +53,7 @@ export function AttributeTable({
   ontologyId,
   classId,
   attributes,
+  inheritedAttributes = [],
   languages,
   defaultLanguage,
   localizedTexts,
@@ -67,12 +74,16 @@ export function AttributeTable({
   function handleAdd() {
     if (!draft.name.trim()) return
     startTransition(async () => {
-      await addAttribute(classId, {
-        name: draft.name.trim(),
-        dataType: draft.dataType,
-        required: draft.required,
-        description: draft.description.trim(),
-      })
+      await addAttribute(
+        classId,
+        {
+          name: draft.name.trim(),
+          dataType: draft.dataType,
+          required: draft.required,
+          description: draft.description.trim(),
+        },
+        ontologyId
+      )
       setDraft({
         name: "",
         dataType: DEFAULT_ONTOLOGY_DATA_TYPE,
@@ -84,7 +95,7 @@ export function AttributeTable({
   }
 
   return (
-    <div className="min-w-0">
+    <div className="w-full min-w-0">
       <div className="mb-2 flex items-center justify-between">
         <p className="text-xs font-medium text-muted-foreground">
           Attributes ({attributes.length})
@@ -98,7 +109,7 @@ export function AttributeTable({
           <Plus className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <Table className="table-fixed">
+      <Table className="w-full table-fixed">
         <TableHeader>
           <TableRow>
             <TableHead className="w-30 text-xs">Name</TableHead>
@@ -112,6 +123,7 @@ export function AttributeTable({
           {attributes.map((attr) => (
             <AttributeRow
               key={attr.id}
+              ontologyId={ontologyId}
               attribute={attr}
               onOpenMetadata={setMetadataAttribute}
             />
@@ -194,16 +206,49 @@ export function AttributeTable({
               </TableCell>
             </TableRow>
           )}
-          {attributes.length === 0 && !adding && (
-            <TableRow>
-              <TableCell
-                colSpan={5}
-                className="text-center text-xs text-muted-foreground"
-              >
-                No attributes yet.
+          {attributes.length === 0 &&
+            inheritedAttributes.length === 0 &&
+            !adding && (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  className="text-center text-xs text-muted-foreground"
+                >
+                  No attributes yet.
+                </TableCell>
+              </TableRow>
+            )}
+          {inheritedAttributes.map((attr) => (
+            <TableRow
+              key={`inherited-${attr.id}`}
+              className="bg-muted/20 opacity-85"
+            >
+              <TableCell>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-medium text-foreground/80">
+                    {attr.name}
+                  </span>
+                  <span className="rounded border border-border/40 bg-background/80 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    from {attr.inheritedFromClassName}
+                  </span>
+                </div>
+              </TableCell>
+              <TableCell className="text-xs text-muted-foreground">
+                {attr.data_type}
+              </TableCell>
+              <TableCell className="text-xs text-muted-foreground">
+                {attr.required ? "Required" : "Optional"}
+              </TableCell>
+              <TableCell className="text-xs text-muted-foreground italic">
+                {attr.description || "—"}
+              </TableCell>
+              <TableCell className="text-xs text-muted-foreground">
+                <span className="text-[10px] text-muted-foreground">
+                  Inherited
+                </span>
               </TableCell>
             </TableRow>
-          )}
+          ))}
         </TableBody>
       </Table>
       <AttributeMetadataSheet

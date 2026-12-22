@@ -1,6 +1,8 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useRef, useState, useEffect } from "react"
+import { useRouter } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 
 import type {
   OntologyDocument,
@@ -22,15 +24,16 @@ import { ClassBrowser } from "../class-browser/class-browser"
 import { ClassDetail } from "../class-detail/class-detail"
 import { EmptyState } from "../shared/empty-state"
 import { ModuleTabBar } from "../module-tab-bar"
-import { OntologyHeader } from "../ontology-header"
+import { OntologyHeader, type OntologyViewMode } from "../ontology-header"
 import { RelationBrowser } from "../relation-browser/relation-browser"
 import { RelationDetail } from "../relation-detail/relation-detail"
 import type { EntityType } from "../entity-type-tabs"
 import { ModuleDetail } from "../module-detail/module-detail"
 import { OntologyDetailsDialog } from "../ontology-details-dialog/ontology-details-dialog"
 import type { OntologyDetailsTab } from "../ontology-details-dialog/types"
-import { DetailPanelShell } from "./detail-panel-shell"
+import { DetailPanelShell, type DetailPanelMode } from "./detail-panel-shell"
 import { LeftBrowserPanel } from "./left-browser-panel"
+import { CqWorkbench } from "../cq-workbench"
 import {
   getDetailEmptyStateDescription,
   getDetailPanelTitle,
@@ -43,6 +46,38 @@ import {
   filterLocalizedTexts,
   filterNotes,
 } from "../shared/metadata-target"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { getReferenceOntologies } from "@/features/ontology/server/queries/reference-vocabularies"
+import { ReferenceBrowser } from "../reference-browser/reference-browser"
+import { StandardsBrowser } from "../standards-browser/standards-browser"
+import {
+  ReferenceTermDetail,
+  type SelectedReferenceTerm,
+} from "../reference-browser/reference-term-detail"
+import { ReasonerBrowser } from "../reasoner-browser/reasoner-browser"
+import { ReasonerReportModal } from "../reasoner-modal/reasoner-report-modal"
+import { getLatestReasonerRunQuery } from "@/features/ontology/server/queries/get-latest-reasoner-run"
+import { requestOntologyReasoningAction } from "@/features/ontology/server/actions/run-ontology-reasoning"
+import { useReasonerJob } from "@/features/ontology/hooks/use-reasoner-job"
+import { ReferenceVocabulariesDialog } from "../reference-vocabularies-dialog/reference-vocabularies-dialog"
+import { CompilerStudioDialog } from "../compiler-studio-dialog/compiler-studio-dialog"
+import {
+  runOntologyLinter,
+  type OntologyDefect,
+} from "@/features/ontology/utils/linter"
+import { getDefectSuppressions } from "@/features/ontology/server/queries/defect-suppressions"
+import { toggleDefectSuppression } from "@/features/ontology/server/actions/defect-suppressions"
+import { updateClass } from "@/features/ontology/server/actions/classes"
+import { deleteRelation } from "@/features/ontology/server/actions/relations"
+import { runFullOntologyAnalysis } from "@/features/ontology/server/actions/ontology-analysis"
+import { getOntologyDiagnosticsAction } from "@/features/ontology/server/actions/ontology-diagnostics"
+import { syncOhiLockfileAction } from "@/features/ontology/server/actions/ohi-packages"
+import { addReferenceOntology } from "@/features/ontology/server/actions/reference-vocabularies"
+import type { RecommendedVocabulary } from "@/features/ontology/server/services/ontology-analysis/analyze-ontology"
+import { OntologyIssuesSheet } from "../ontology-issues"
+import { PaneResizeHandle } from "@/components/shared/pane-resize-handle"
+import { useResizablePane } from "@/hooks/use-resizable-pane"
 
 export interface OntologyShellProps {
   documents: OntologyDocument[]
@@ -75,6 +110,40 @@ export function OntologyShell({
   examples,
   relationAttributesByRelation,
 }: OntologyShellProps) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  const rawView = searchParams.get("view")
+  const urlViewMode: OntologyViewMode =
+    rawView === "questions" || rawView === "visual" || rawView === "schema"
+      ? rawView
+      : "schema"
+
+  const [activeViewMode, setActiveViewMode] =
+    useState<OntologyViewMode>(urlViewMode)
+  const [prevUrlView, setPrevUrlView] = useState(urlViewMode)
+
+  if (prevUrlView !== urlViewMode) {
+    setPrevUrlView(urlViewMode)
+    setActiveViewMode(urlViewMode)
+  }
+
+  const viewMode = activeViewMode
+  const isVisual = viewMode === "visual"
+
+  function handleViewModeChange(mode: OntologyViewMode) {
+    setActiveViewMode(mode)
+    const params = new URLSearchParams(searchParams.toString())
+    if (mode === "schema") {
+      params.delete("view")
+    } else {
+      params.set("view", mode)
+    }
+    const query = params.toString()
+    router.replace(`${pathname}${query ? `?${query}` : ""}`, { scroll: false })
+  }
+
   const [activeModuleId, setActiveModuleId] = useState<string | null>(null)
   const [activeEntityType, setActiveEntityType] =
     useState<EntityType>("classes")
@@ -85,14 +154,348 @@ export function OntologyShell({
   const [selectedModuleDetailId, setSelectedModuleDetailId] = useState<
     string | null
   >(null)
-  const [isVisual, setIsVisual] = useState(false)
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false)
+  const [rightPanelMode, setRightPanelMode] =
+    useState<DetailPanelMode>("details")
+  const [questionsAssistantOpen, setQuestionsAssistantOpen] = useState(false)
+  const { width: leftPanelWidth, setWidth: setLeftPanelWidth } =
+    useResizablePane({
+      storageKey: "ontology-left-browser",
+      defaultWidth: 340,
+      minWidth: 240,
+      maxWidth: 580,
+    })
+  const { width: rightPanelWidth, setWidth: setRightPanelWidth } =
+    useResizablePane({
+      storageKey: "ontology-right-panel",
+      defaultWidth: 480,
+      minWidth: 340,
+      maxWidth: 780,
+    })
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [detailsTab, setDetailsTab] = useState<OntologyDetailsTab>("overview")
   const [cqCreateModuleId, setCqCreateModuleId] = useState<string | null>(null)
   const [cqCreateRequestId, setCqCreateRequestId] = useState(0)
   const [cqFilterModuleId, setCqFilterModuleId] = useState<string | null>(null)
   const [cqFilterRequestId, setCqFilterRequestId] = useState(0)
+  const [selectedReferenceTerm, setSelectedReferenceTerm] =
+    useState<SelectedReferenceTerm | null>(null)
+  const [referenceDialogOpen, setReferenceDialogOpen] = useState(false)
+  const [compilerStudioOpen, setCompilerStudioOpen] = useState(false)
+
+  const lastFingerprintRef = useRef<string | null>(null)
+  const isCheckingFingerprintRef = useRef(false)
+
+  const fetchFingerprint = useCallback(
+    async (ontologyId: string): Promise<string | null> => {
+      try {
+        const res = await fetch(
+          `/api/ontology/${encodeURIComponent(ontologyId)}/fingerprint`,
+          { cache: "no-store" }
+        )
+        if (!res.ok) return null
+        const data = (await res.json()) as { fingerprint?: string }
+        return typeof data.fingerprint === "string" ? data.fingerprint : null
+      } catch {
+        return null
+      }
+    },
+    []
+  )
+
+  const syncFingerprint = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (isCheckingFingerprintRef.current) return
+      isCheckingFingerprintRef.current = true
+      try {
+        const nextFingerprint = await fetchFingerprint(currentDocument.id)
+        if (!nextFingerprint) return
+
+        if (lastFingerprintRef.current === null) {
+          lastFingerprintRef.current = nextFingerprint
+          return
+        }
+
+        if (lastFingerprintRef.current !== nextFingerprint) {
+          lastFingerprintRef.current = nextFingerprint
+          if (!options?.silent) {
+            router.refresh()
+            toast.info("Ontology updated externally")
+          }
+        }
+      } finally {
+        isCheckingFingerprintRef.current = false
+      }
+    },
+    [currentDocument.id, fetchFingerprint, router]
+  )
+
+  useEffect(() => {
+    lastFingerprintRef.current = null
+    void syncFingerprint({ silent: true })
+
+    function handleFocus() {
+      void syncFingerprint()
+    }
+
+    window.addEventListener("focus", handleFocus)
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncFingerprint()
+      }
+    }, 10_000)
+
+    return () => {
+      window.removeEventListener("focus", handleFocus)
+      window.clearInterval(intervalId)
+    }
+  }, [currentDocument.id, syncFingerprint])
+
+  const handleAssistantAppliedChanges = useCallback(async () => {
+    const nextFingerprint = await fetchFingerprint(currentDocument.id)
+    if (nextFingerprint) {
+      lastFingerprintRef.current = nextFingerprint
+    }
+    router.refresh()
+  }, [currentDocument.id, fetchFingerprint, router])
+
+  function handleToggleAssistant() {
+    if (viewMode === "questions") {
+      setQuestionsAssistantOpen((prev) => !prev)
+      return
+    }
+    if (rightPanelMode === "assistant" && !(isVisual && isDetailCollapsed)) {
+      setRightPanelMode("details")
+    } else {
+      setRightPanelMode("assistant")
+      setIsDetailCollapsed(false)
+    }
+  }
+
+  const { data: referenceVocabularies = [] } = useQuery({
+    queryKey: ["reference-ontologies"],
+    queryFn: () => getReferenceOntologies(),
+  })
+
+  const { data: suppressions = [] } = useQuery({
+    queryKey: ["ontology-defect-suppressions", currentDocument.id],
+    queryFn: () => getDefectSuppressions(currentDocument.id),
+    enabled: Boolean(currentDocument.id),
+  })
+
+  // Reasoner State
+  const queryClient = useQueryClient()
+  const [reasonerActiveJobId, setReasonerActiveJobId] = useState<string | null>(
+    null
+  )
+  const [reasonerReportModalOpen, setReasonerReportModalOpen] = useState(false)
+
+  const { data: latestReasonerRun } = useQuery({
+    queryKey: ["latest-reasoner-run", currentDocument.id],
+    queryFn: () => getLatestReasonerRunQuery(currentDocument.id),
+    enabled: Boolean(currentDocument.id),
+  })
+
+  const { data: polledReasonerJob } = useReasonerJob(reasonerActiveJobId)
+  const prevJobStatusRef = useRef<string | undefined>(undefined)
+
+  const isReasonerLoading =
+    reasonerActiveJobId !== null &&
+    (!polledReasonerJob ||
+      polledReasonerJob.status === "pending" ||
+      polledReasonerJob.status === "claimed")
+
+  useEffect(() => {
+    if (prevJobStatusRef.current !== polledReasonerJob?.status) {
+      prevJobStatusRef.current = polledReasonerJob?.status
+      if (polledReasonerJob?.status === "completed") {
+        queryClient.invalidateQueries({
+          queryKey: ["latest-reasoner-run", currentDocument.id],
+        })
+      } else if (polledReasonerJob?.status === "failed") {
+        toast.error(
+          polledReasonerJob.errorDetails || "Reasoner validation failed"
+        )
+      }
+    }
+  }, [
+    polledReasonerJob?.status,
+    polledReasonerJob?.errorDetails,
+    currentDocument.id,
+    queryClient,
+  ])
+
+  async function handleRunReasonerFromSidebar() {
+    try {
+      const resp = await requestOntologyReasoningAction(currentDocument.id)
+      if (resp.status === "completed") {
+        queryClient.invalidateQueries({
+          queryKey: ["latest-reasoner-run", currentDocument.id],
+        })
+        toast.success("Ontology validated successfully")
+      } else if (resp.status === "pending") {
+        setReasonerActiveJobId(resp.jobId)
+      } else {
+        toast.error("Reasoner is currently offline")
+      }
+    } catch {
+      toast.error("Failed to trigger reasoner")
+    }
+  }
+
+  const [issuesSheetOpen, setIssuesSheetOpen] = useState(false)
+  const [importingPrefix, setImportingPrefix] = useState<string | null>(null)
+
+  const {
+    data: analysisData,
+    isLoading: isLoadingAnalysis,
+    error: analysisError,
+  } = useQuery({
+    queryKey: ["ontology-analysis", currentDocument.id],
+    queryFn: () => runFullOntologyAnalysis(currentDocument.id),
+    enabled: issuesSheetOpen && Boolean(currentDocument.id),
+  })
+
+  const { data: diagnosticsData } = useQuery({
+    queryKey: ["ontology-diagnostics", currentDocument.id],
+    queryFn: () => getOntologyDiagnosticsAction(currentDocument.id),
+    enabled: Boolean(currentDocument.id),
+  })
+
+  const suppressedSet = useMemo(() => new Set(suppressions), [suppressions])
+  const defectsReport = useMemo(() => {
+    return runOntologyLinter({
+      classes,
+      relations,
+      suppressedIds: suppressedSet,
+      linkmlLintIssues: diagnosticsData?.lintIssues,
+      ohiLockVerification: diagnosticsData?.lockVerification,
+    })
+  }, [
+    classes,
+    relations,
+    suppressedSet,
+    diagnosticsData?.lintIssues,
+    diagnosticsData?.lockVerification,
+  ])
+
+  const issuesCounts = useMemo(
+    () => ({
+      error: defectsReport.counts.error,
+      warning: defectsReport.counts.warning,
+      suggestion: analysisData?.redundancyClusters.length ?? 0,
+      info: defectsReport.counts.info,
+    }),
+    [defectsReport.counts, analysisData?.redundancyClusters.length]
+  )
+
+  async function handleSuppressDefect(defectId: string) {
+    try {
+      await toggleDefectSuppression(currentDocument.id, defectId, true)
+      toast.success("Defect muted")
+      queryClient.invalidateQueries({
+        queryKey: ["ontology-defect-suppressions", currentDocument.id],
+      })
+    } catch {
+      toast.error("Failed to mute defect")
+    }
+  }
+
+  async function handleRestoreDefect(defectId: string) {
+    try {
+      await toggleDefectSuppression(currentDocument.id, defectId, false)
+      toast.success("Defect restored")
+      queryClient.invalidateQueries({
+        queryKey: ["ontology-defect-suppressions", currentDocument.id],
+      })
+    } catch {
+      toast.error("Failed to restore defect")
+    }
+  }
+
+  async function handleQuickFix(defect: OntologyDefect) {
+    try {
+      if (defect.quickFixType === "clear_parent") {
+        await updateClass(
+          defect.targetId,
+          { parentClassId: null },
+          currentDocument.id
+        )
+        toast.success(`Cleared parent link on "${defect.targetName}"`)
+        router.refresh()
+        queryClient.invalidateQueries({
+          queryKey: ["ontology-analysis", currentDocument.id],
+        })
+        queryClient.invalidateQueries({
+          queryKey: ["ontology-defect-suppressions", currentDocument.id],
+        })
+      } else if (defect.quickFixType === "delete_relation") {
+        await deleteRelation(defect.targetId, currentDocument.id)
+        if (selectedEntityId === defect.targetId) {
+          setSelectedEntityId(null)
+          setSelectedEntityKind(null)
+        }
+        toast.success(`Deleted dangling relation "${defect.targetName}"`)
+        router.refresh()
+        queryClient.invalidateQueries({
+          queryKey: ["ontology-analysis", currentDocument.id],
+        })
+        queryClient.invalidateQueries({
+          queryKey: ["ontology-defect-suppressions", currentDocument.id],
+        })
+      } else if (defect.quickFixType === "ohi_sync") {
+        await syncOhiLockfileAction(currentDocument.id)
+        toast.success("Synchronized ohi.lock.json lockfile")
+        router.refresh()
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: ["ontology-diagnostics", currentDocument.id],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["ohi-packages", currentDocument.id],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["ohi-package-state", currentDocument.id],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["reference-ontologies"],
+          }),
+        ])
+      }
+    } catch {
+      toast.error("Failed to apply quick fix")
+    }
+  }
+
+  async function handleImportVocabulary(vocab: RecommendedVocabulary) {
+    setImportingPrefix(vocab.prefix)
+    try {
+      await addReferenceOntology({
+        prefix: vocab.prefix,
+        name: vocab.name,
+        baseIri: vocab.baseIri,
+        sourceRegistry: vocab.suggestedSource,
+        sourceId: vocab.prefix,
+      })
+      toast.success(
+        `Imported "${vocab.name}" (${vocab.prefix.toUpperCase()}). Indexing terms.`
+      )
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["reference-ontologies"] }),
+        queryClient.invalidateQueries({ queryKey: ["reference-terms"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["ontology-analysis", currentDocument.id],
+        }),
+      ])
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to import vocabulary."
+      )
+    } finally {
+      setImportingPrefix(null)
+    }
+  }
+
   const currentModuleIds = useMemo(
     () =>
       new Set(
@@ -177,35 +580,44 @@ export function OntologyShell({
         (ontologyModule) => ontologyModule.id === selectedModuleDetailId
       ) ?? null)
     : null
-  const detailPanelTitle = getDetailPanelTitle({
-    selectedClass,
-    selectedRelation,
-    selectedModule,
-  })
+  const detailPanelTitle = selectedReferenceTerm
+    ? `${selectedReferenceTerm.label} (${selectedReferenceTerm.curie})`
+    : getDetailPanelTitle({
+        selectedClass,
+        selectedRelation,
+        selectedModule,
+      })
 
   function handleSelectClass(id: string) {
+    setSelectedReferenceTerm(null)
     setSelectedModuleDetailId(null)
     setSelectedEntityKind("class")
     setSelectedEntityId(id)
+    setRightPanelMode("details")
     setIsDetailCollapsed(false)
   }
 
   function handleSelectRelation(id: string) {
+    setSelectedReferenceTerm(null)
     setSelectedModuleDetailId(null)
     setSelectedEntityKind("relation")
     setSelectedEntityId(id)
+    setRightPanelMode("details")
     setIsDetailCollapsed(false)
   }
 
   function handleSelectModuleOverview(moduleId: string) {
+    setSelectedReferenceTerm(null)
     if (!currentModuleIds.has(moduleId)) return
     setSelectedEntityKind(null)
     setSelectedEntityId(null)
     setSelectedModuleDetailId(moduleId)
+    setRightPanelMode("details")
     setIsDetailCollapsed(false)
   }
 
   function handleNavigateToRelation(relationId: string) {
+    setSelectedReferenceTerm(null)
     if (isVisual) {
       handleSelectRelation(relationId)
     } else {
@@ -219,11 +631,13 @@ export function OntologyShell({
   }
 
   function handleClassCreated(classId: string) {
+    setSelectedReferenceTerm(null)
     if (!isVisual) setActiveEntityType("classes")
     handleSelectClass(classId)
   }
 
   function handleRelationCreated(relationId: string) {
+    setSelectedReferenceTerm(null)
     if (!isVisual) setActiveEntityType("relations")
     handleSelectRelation(relationId)
   }
@@ -233,6 +647,7 @@ export function OntologyShell({
     setSelectedEntityId(null)
     setSelectedEntityKind(null)
     setSelectedModuleDetailId(null)
+    setSelectedReferenceTerm(null)
   }
 
   function openOntologyDetails(tab: OntologyDetailsTab = "overview") {
@@ -266,75 +681,94 @@ export function OntologyShell({
     ? ({ type: "relation", id: selectedRelation.id } as const)
     : null
 
-  const detailContent =
-    selectedClass && classTarget ? (
-      <ClassDetail
-        cls={selectedClass}
-        modules={currentDocument.modules}
-        allClasses={classes}
-        relations={relations}
-        onNavigateToRelation={handleNavigateToRelation}
-        ontologyId={currentDocument.id}
-        languages={languages}
-        defaultLanguage={currentDocument.default_language}
-        localizedTexts={filterLocalizedTexts(allLocalizedTexts, classTarget)}
-        notes={filterNotes(notes, classTarget)}
-        examples={filterExamples(examples, classTarget)}
-        attributeMetadata={{
-          localizedTexts: allLocalizedTexts,
-          notes,
-          examples,
-          languages,
-          defaultLanguage: currentDocument.default_language,
-        }}
-      />
-    ) : selectedRelation && relationTarget ? (
-      <RelationDetail
-        relation={selectedRelation}
-        allClasses={classes}
-        modules={currentDocument.modules}
-        currentModuleId={resolvedActiveModuleId}
-        ontologyId={currentDocument.id}
-        languages={languages}
-        defaultLanguage={currentDocument.default_language}
-        localizedTexts={filterLocalizedTexts(allLocalizedTexts, relationTarget)}
-        notes={filterNotes(notes, relationTarget)}
-        examples={filterExamples(examples, relationTarget)}
-        relationAttributes={
-          relationAttributesByRelation[selectedRelation.id] ?? []
-        }
-        attributeMetadata={{
-          localizedTexts: allLocalizedTexts,
-          notes,
-          examples,
-          languages,
-          defaultLanguage: currentDocument.default_language,
-        }}
-      />
-    ) : selectedModule ? (
-      <ModuleDetail
-        module={selectedModule}
-        ontologyId={currentDocument.id}
-        defaultLanguage={currentDocument.default_language}
-        languages={languages}
-        localizedTexts={allLocalizedTexts}
-        notes={notes}
-        cqs={cqs}
-        classes={classes}
-        relations={relations}
-        examples={examples}
-        onAddCQ={openCQEditorForModule}
-        onManageCQs={openCQManagerForModule}
-      />
-    ) : (
-      <EmptyState
-        title="No item selected"
-        description={getDetailEmptyStateDescription(isVisual)}
-      />
-    )
+  const detailContent = selectedReferenceTerm ? (
+    <ReferenceTermDetail
+      term={selectedReferenceTerm}
+      ontologyId={currentDocument.id}
+      modules={currentDocument.modules}
+      activeModuleId={resolvedActiveModuleId}
+      onClassCreated={handleClassCreated}
+    />
+  ) : selectedClass && classTarget ? (
+    <ClassDetail
+      cls={selectedClass}
+      modules={currentDocument.modules}
+      allClasses={classes}
+      relations={relations}
+      onNavigateToRelation={handleNavigateToRelation}
+      ontologyId={currentDocument.id}
+      languages={languages}
+      defaultLanguage={currentDocument.default_language}
+      localizedTexts={filterLocalizedTexts(allLocalizedTexts, classTarget)}
+      notes={filterNotes(notes, classTarget)}
+      examples={filterExamples(examples, classTarget)}
+      attributeMetadata={{
+        localizedTexts: allLocalizedTexts,
+        notes,
+        examples,
+        languages,
+        defaultLanguage: currentDocument.default_language,
+      }}
+      activeDefects={
+        selectedClass
+          ? (defectsReport.defectsByTargetId[selectedClass.id] ?? [])
+          : []
+      }
+      onQuickFix={handleQuickFix}
+    />
+  ) : selectedRelation && relationTarget ? (
+    <RelationDetail
+      relation={selectedRelation}
+      allClasses={classes}
+      modules={currentDocument.modules}
+      currentModuleId={resolvedActiveModuleId}
+      ontologyId={currentDocument.id}
+      languages={languages}
+      defaultLanguage={currentDocument.default_language}
+      localizedTexts={filterLocalizedTexts(allLocalizedTexts, relationTarget)}
+      notes={filterNotes(notes, relationTarget)}
+      examples={filterExamples(examples, relationTarget)}
+      relationAttributes={
+        relationAttributesByRelation[selectedRelation.id] ?? []
+      }
+      attributeMetadata={{
+        localizedTexts: allLocalizedTexts,
+        notes,
+        examples,
+        languages,
+        defaultLanguage: currentDocument.default_language,
+      }}
+      activeDefects={
+        selectedRelation
+          ? (defectsReport.defectsByTargetId[selectedRelation.id] ?? [])
+          : []
+      }
+      onQuickFix={handleQuickFix}
+    />
+  ) : selectedModule ? (
+    <ModuleDetail
+      module={selectedModule}
+      ontologyId={currentDocument.id}
+      defaultLanguage={currentDocument.default_language}
+      languages={languages}
+      localizedTexts={allLocalizedTexts}
+      notes={notes}
+      cqs={cqs}
+      classes={classes}
+      relations={relations}
+      examples={examples}
+      onAddCQ={openCQEditorForModule}
+      onManageCQs={openCQManagerForModule}
+    />
+  ) : (
+    <EmptyState
+      title="No item selected"
+      description={getDetailEmptyStateDescription(isVisual)}
+    />
+  )
 
   return (
-    <div className="flex h-screen flex-col">
+    <div className="flex h-screen flex-col overflow-hidden">
       <OntologyHeader
         documents={documents}
         currentDocument={currentDocument}
@@ -343,8 +777,20 @@ export function OntologyShell({
         languages={languages}
         localizedTexts={allLocalizedTexts}
         isVisual={isVisual}
-        onVisualToggle={setIsVisual}
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
+        cqCount={cqs.length}
         onOpenOntologyDetails={() => openOntologyDetails("overview")}
+        onOpenVocabularies={() => setReferenceDialogOpen(true)}
+        onOpenCompilerStudio={() => setCompilerStudioOpen(true)}
+        issuesCounts={issuesCounts}
+        onOpenIssuesSheet={() => setIssuesSheetOpen(true)}
+        assistantOpen={
+          viewMode === "questions"
+            ? questionsAssistantOpen
+            : rightPanelMode === "assistant" && !(isVisual && isDetailCollapsed)
+        }
+        onToggleAssistant={handleToggleAssistant}
       />
       <ModuleTabBar
         modules={currentDocument.modules}
@@ -359,81 +805,170 @@ export function OntologyShell({
         onModuleCreated={handleModuleCreated}
       />
 
-      <div className="flex min-h-0 flex-1">
-        {!isVisual && (
-          <LeftBrowserPanel
-            activeType={activeEntityType}
-            onTypeChange={handleTypeChange}
-            classCount={filteredClasses.length}
-            relationCount={filteredRelations.length}
-            classBrowser={
-              <ClassBrowser
-                classes={filteredClasses}
-                relations={filteredRelations}
-                modules={currentDocument.modules}
-                notes={classNotes}
-                examples={classExamples}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {viewMode === "questions" ? (
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+              <CqWorkbench
                 ontologyId={currentDocument.id}
+                cqs={cqs}
+                classes={classes}
+                relations={relations}
+                modules={currentDocument.modules}
+                currentModuleId={resolvedActiveModuleId}
+              />
+            </div>
+          </div>
+        ) : (
+          <>
+            {!isVisual && (
+              <>
+                <LeftBrowserPanel
+                  activeType={activeEntityType}
+                  onTypeChange={handleTypeChange}
+                  classCount={filteredClasses.length}
+                  relationCount={filteredRelations.length}
+                  referenceCount={referenceVocabularies.length}
+                  datasetCount={0}
+                  width={leftPanelWidth}
+                  classBrowser={
+                    <ClassBrowser
+                      classes={filteredClasses}
+                      relations={filteredRelations}
+                      modules={currentDocument.modules}
+                      notes={classNotes}
+                      examples={classExamples}
+                      ontologyId={currentDocument.id}
+                      languages={languages}
+                      defaultLanguage={currentDocument.default_language}
+                      activeModuleId={resolvedActiveModuleId}
+                      selectedId={resolvedSelectedEntityId}
+                      onSelect={handleSelectClass}
+                      onCreated={handleClassCreated}
+                    />
+                  }
+                  relationBrowser={
+                    <RelationBrowser
+                      relations={filteredRelations}
+                      relationAttributesByRelation={
+                        relationAttributesByRelation
+                      }
+                      classMap={classMap}
+                      notes={relationNotes}
+                      examples={relationExamples}
+                      ontologyId={currentDocument.id}
+                      allClasses={classes}
+                      modules={currentDocument.modules}
+                      languages={languages}
+                      defaultLanguage={currentDocument.default_language}
+                      currentModuleId={resolvedActiveModuleId}
+                      selectedId={resolvedSelectedEntityId}
+                      onSelect={handleSelectRelation}
+                      onCreated={handleRelationCreated}
+                    />
+                  }
+                  referenceBrowser={
+                    <ReferenceBrowser
+                      onOpenManage={() => setReferenceDialogOpen(true)}
+                      selectedTermId={selectedReferenceTerm?.curie}
+                      onSelectTerm={(term) => {
+                        setSelectedEntityKind(null)
+                        setSelectedEntityId(null)
+                        setSelectedModuleDetailId(null)
+                        setSelectedReferenceTerm(term)
+                        setRightPanelMode("details")
+                        setIsDetailCollapsed(false)
+                      }}
+                    />
+                  }
+                  standardsBrowser={
+                    <StandardsBrowser
+                      ontologyId={currentDocument.id}
+                      onOpenManage={() => setReferenceDialogOpen(true)}
+                    />
+                  }
+                  reasonerBrowser={
+                    <ReasonerBrowser
+                      ontologyId={currentDocument.id}
+                      latestRun={
+                        polledReasonerJob?.status === "completed" &&
+                        polledReasonerJob.result
+                          ? {
+                              status: "completed",
+                              createdAt: new Date().toISOString(),
+                              result: polledReasonerJob.result,
+                            }
+                          : latestReasonerRun || null
+                      }
+                      isLoading={isReasonerLoading}
+                      onRunReasoner={handleRunReasonerFromSidebar}
+                      onOpenFullReport={() => setReasonerReportModalOpen(true)}
+                      onSelectClass={handleSelectClass}
+                    />
+                  }
+                />
+                <PaneResizeHandle
+                  width={leftPanelWidth}
+                  minWidth={240}
+                  maxWidth={580}
+                  defaultWidth={340}
+                  direction="left-to-right"
+                  onWidthChange={setLeftPanelWidth}
+                  ariaLabel="Resize ontology browser panel"
+                />
+              </>
+            )}
+
+            {isVisual && (
+              <VisualRegion
+                ontologyId={currentDocument.id}
+                classes={classes}
+                relations={relations}
+                examples={examples}
+                notes={notes}
+                modules={currentDocument.modules}
                 languages={languages}
                 defaultLanguage={currentDocument.default_language}
                 activeModuleId={resolvedActiveModuleId}
-                selectedId={resolvedSelectedEntityId}
-                onSelect={handleSelectClass}
-                onCreated={handleClassCreated}
+                selectedEntityId={resolvedSelectedEntityId}
+                savedPositions={savedPositions}
+                savedModuleLayouts={savedModuleLayouts}
+                defectsByTargetId={defectsReport.defectsByTargetId}
+                onSelectClass={handleSelectClass}
+                onSelectRelation={handleSelectRelation}
+                onSelectModule={handleSelectModuleOverview}
+                onClassCreated={handleClassCreated}
+                onRelationCreated={handleRelationCreated}
               />
-            }
-            relationBrowser={
-              <RelationBrowser
-                relations={filteredRelations}
-                relationAttributesByRelation={relationAttributesByRelation}
-                classMap={classMap}
-                notes={relationNotes}
-                examples={relationExamples}
-                ontologyId={currentDocument.id}
-                allClasses={classes}
-                modules={currentDocument.modules}
-                languages={languages}
-                defaultLanguage={currentDocument.default_language}
-                currentModuleId={resolvedActiveModuleId}
-                selectedId={resolvedSelectedEntityId}
-                onSelect={handleSelectRelation}
-                onCreated={handleRelationCreated}
+            )}
+
+            {isVisual && !isDetailCollapsed && (
+              <PaneResizeHandle
+                width={rightPanelWidth}
+                minWidth={340}
+                maxWidth={780}
+                defaultWidth={480}
+                direction="right-to-left"
+                onWidthChange={setRightPanelWidth}
+                ariaLabel="Resize visual details and assistant panel"
               />
-            }
-          />
-        )}
+            )}
 
-        {isVisual && (
-          <VisualRegion
-            ontologyId={currentDocument.id}
-            classes={classes}
-            relations={relations}
-            examples={examples}
-            notes={notes}
-            modules={currentDocument.modules}
-            languages={languages}
-            defaultLanguage={currentDocument.default_language}
-            activeModuleId={resolvedActiveModuleId}
-            selectedEntityId={resolvedSelectedEntityId}
-            savedPositions={savedPositions}
-            savedModuleLayouts={savedModuleLayouts}
-            onSelectClass={handleSelectClass}
-            onSelectRelation={handleSelectRelation}
-            onSelectModule={handleSelectModuleOverview}
-            onClassCreated={handleClassCreated}
-            onRelationCreated={handleRelationCreated}
-          />
+            <DetailPanelShell
+              title={detailPanelTitle}
+              isVisual={isVisual}
+              dockedRight={isVisual}
+              width={rightPanelWidth}
+              isCollapsed={isVisual && isDetailCollapsed}
+              onCollapse={() => setIsDetailCollapsed(true)}
+              onExpand={() => setIsDetailCollapsed(false)}
+              activeMode="details"
+              onModeChange={setRightPanelMode}
+            >
+              {detailContent}
+            </DetailPanelShell>
+          </>
         )}
-
-        <DetailPanelShell
-          title={detailPanelTitle}
-          isVisual={isVisual}
-          isCollapsed={isVisual && isDetailCollapsed}
-          onCollapse={() => setIsDetailCollapsed(true)}
-          onExpand={() => setIsDetailCollapsed(false)}
-        >
-          {detailContent}
-        </DetailPanelShell>
       </div>
 
       <OntologyDetailsDialog
@@ -456,6 +991,53 @@ export function OntologyShell({
         cqCreateRequestId={cqCreateRequestId}
         cqFilterModuleId={cqFilterModuleId}
         cqFilterRequestId={cqFilterRequestId}
+      />
+
+      <ReferenceVocabulariesDialog
+        open={referenceDialogOpen}
+        onOpenChange={setReferenceDialogOpen}
+      />
+
+      <CompilerStudioDialog
+        open={compilerStudioOpen}
+        onOpenChange={setCompilerStudioOpen}
+        ontologyId={currentDocument.id}
+        ontologyName={currentDocument.name}
+      />
+
+      <OntologyIssuesSheet
+        open={issuesSheetOpen}
+        onOpenChange={setIssuesSheetOpen}
+        report={defectsReport}
+        redundancyClusters={analysisData?.redundancyClusters}
+        recommendedVocabularies={analysisData?.recommendedVocabularies}
+        isLoadingAnalysis={isLoadingAnalysis}
+        analysisError={analysisError}
+        onSelectEntity={(id, kind) => {
+          if (kind === "class") {
+            handleSelectClass(id)
+          } else if (kind === "relation") {
+            handleSelectRelation(id)
+          }
+        }}
+        onSuppress={handleSuppressDefect}
+        onRestore={handleRestoreDefect}
+        onQuickFix={handleQuickFix}
+        onImportVocabulary={handleImportVocabulary}
+        importingPrefix={importingPrefix}
+        onOpenVocabularies={() => setReferenceDialogOpen(true)}
+        onSelectClassForRefactor={handleSelectClass}
+      />
+
+      <ReasonerReportModal
+        open={reasonerReportModalOpen}
+        onOpenChange={setReasonerReportModalOpen}
+        isLoading={isReasonerLoading}
+        result={
+          polledReasonerJob?.status === "completed" && polledReasonerJob.result
+            ? polledReasonerJob.result
+            : latestReasonerRun?.result || null
+        }
       />
     </div>
   )
